@@ -1,5 +1,7 @@
 package dev.twinly.mixin;
 
+import dev.twinly.L10n;
+import dev.twinly.session.LanWorld;
 import dev.twinly.session.ServerPacks;
 import dev.twinly.session.Session;
 import java.net.URL;
@@ -11,6 +13,7 @@ import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket;
+import net.minecraft.network.protocol.common.ClientboundTransferPacket;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,6 +26,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ClientCommonPacketListenerImplMixin {
 	@Shadow @Final protected Connection connection;
 	@Shadow @Final protected @Nullable ServerData serverData;
+
+	/** Vanilla transfer starts a global ConnectScreen and tears down the current world.
+	 * A session cannot do that on behalf of an unrelated integrated owner. */
+	@Inject(method = "handleTransfer", at = @At("HEAD"), cancellable = true)
+	private void twinly$protectLocalWorld(ClientboundTransferPacket packet, CallbackInfo ci) {
+		if (!Minecraft.getInstance().isSameThread() || !LanWorld.hosting()) return;
+		Session session = SessionManager.byConnection(connection);
+		if (session == null || LanWorld.isHost(session)) return;
+		connection.disconnect(L10n.c("twinly.mixed.transfer"));
+		ci.cancel();
+	}
 
 	@Inject(method = "onDisconnect", at = @At("HEAD"), cancellable = true)
 	private void twinly$onDisconnect(DisconnectionDetails details, CallbackInfo ci) {

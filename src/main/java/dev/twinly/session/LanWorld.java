@@ -23,10 +23,26 @@ public record LanWorld(int hostId, int port) {
 		return null;
 	}
 
+	/** Process-level ownership, not the answer scoped to whichever session is being ticked. */
+	public static boolean hosting() {
+		return Minecraft.getInstance().singleplayerServer != null;
+	}
+
+	public static boolean external(Session session) {
+		return session.lanWorld == null && !isHost(session);
+	}
+
+	/** Do not let a server session access the private integrated server via client APIs. */
+	public static boolean remoteContext(Minecraft mc) {
+		if (mc.singleplayerServer == null || !mc.isSameThread()) return false;
+		Session s = SessionManager.current();
+		if (s == null) s = SessionManager.active();
+		return s != null && external(s);
+	}
+
 	public static @Nullable LanWorld current() {
-		Minecraft mc = Minecraft.getInstance();
-		IntegratedServer server = mc.getSingleplayerServer();
-		if (!mc.isLocalServer() || server == null || !server.isRunning() || !server.isPublished()
+		IntegratedServer server = Minecraft.getInstance().singleplayerServer;
+		if (server == null || !server.isRunning() || !server.isPublished()
 				|| server.getMultiplayerScope() != MultiplayerScope.LAN) return null;
 		int port = server.getPort();
 		Session host = host();
@@ -48,7 +64,11 @@ public record LanWorld(int hostId, int port) {
 	}
 
 	static boolean canSwitchTo(Session session) {
-		if (isHost(session)) return true; // Always allow returning to the owner, even after Stop sharing.
-		return session.lanWorld != null && session.lanWorld.equals(current());
+		if (!hosting()) return external(session);
+		Session owner = host();
+		if (owner == null) return false;
+		if (session == owner) return true; // Allow returning after Stop sharing.
+		// A private world and a different server coexist without opening the private world to LAN.
+		return external(session) || (session.lanWorld != null && session.lanWorld.equals(current()));
 	}
 }

@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import dev.twinly.PingThresholds;
 import dev.twinly.SessionInfoField;
 import dev.twinly.TwinlyConfig;
+import dev.twinly.UiScale;
 import dev.twinly.TwinlyConfig.HudAlignment;
 import java.util.Arrays;
 
@@ -14,6 +15,64 @@ public final class HudLayoutTest {
 	}
 
 	public static void main(String[] args) {
+		for (int width : new int[] {48, 73, 116}) {
+			int last = 1;
+			for (int q = -20; q <= width * 4 + 20; q++) {
+				int current = PercentControl.valueAt(37 + q / 4.0, 37, width);
+				check(current >= last && current <= 100, "scale preview is monotone and clamped");
+				if (q <= 0) check(current == 1, "left drag boundary");
+				if (q == width * 2) check(current == 51, "midpoint");
+				if (q >= width * 4) check(current == 100, "right drag boundary");
+				last = current;
+			}
+		}
+		for (int i = 0; i < 1000; i++) {
+			int expected = i >= 1 && i <= 100 ? i : -1;
+			check(PercentControl.Slider.exact(Integer.toString(i)) == expected, "exact interface scale");
+		}
+		for (String bad : new String[] {"", "-1", "1000", "1.5", "a", "1e2"}) {
+			check(PercentControl.Slider.exact(bad) < 0, "invalid interface scale");
+		}
+		int ranges = 0;
+		for (int[] display : new int[][] {{320, 240}, {854, 480}, {1366, 768}, {1920, 1080}, {2560, 1440}, {3840, 2160}}) {
+			for (int gui = 1; gui <= 6; gui++) {
+				for (int[] box : new int[][] {{320, 240}, {220, 230}, {152, 115}, {565, 420}}) {
+					var range = UiScale.fit(display[0], display[1], box[0], box[1], gui);
+					check((int) (display[0] / range.max()) >= box[0] && (int) (display[1] / range.max()) >= box[1],
+							"100% must fit even with integer layout units");
+					float previous = 0;
+					for (int pct = 1; pct <= 100; pct++) {
+						float size = range.pixels(pct);
+						check(size > previous && range.percent(size) == pct, "no dead zone: " + pct);
+						previous = size;
+					}
+					check(range.pixels(1) == range.min() && range.pixels(100) == range.max(), "reachable endpoints");
+					ranges++;
+				}
+			}
+		}
+		var menu = UiScale.fit(1920, 1080, 320, 240, 3);
+		var toast = UiScale.fit(1920, 1080, 220, 230, 3);
+		var hud = UiScale.fit(1920, 1080, 160, 108, 3);
+		Gson json = new Gson();
+		for (int pct : new int[] {0, 50, 100, 135, 400}) {
+			TwinlyConfig oldScale = json.fromJson("{\"hubScalePercent\":125,\"notificationScalePercent\":75,\"hudScalePercent\":" + pct + "}", TwinlyConfig.class);
+			check(oldScale.needsScaleMigration(), "legacy scale not detected");
+			oldScale.migrateScales(3, menu, toast, hud);
+			check(oldScale.hubScalePercent == menu.percent(3.75f), "old menu size");
+			check(oldScale.notificationScalePercent == toast.percent(2.25f), "old notification size");
+			float formerly = pct <= 100 ? 0.2f + 2.8f * pct / 100 : 3f + 7f * (pct - 100) / 300;
+			check(oldScale.hudScalePercent() == hud.percent(formerly), "old HUD curve");
+			TwinlyConfig reload = json.fromJson(json.toJson(oldScale), TwinlyConfig.class);
+			reload.migrateScales(2, toast, hud, menu);
+			check(!reload.needsScaleMigration() && reload.hubScalePercent == oldScale.hubScalePercent
+				&& reload.notificationScalePercent == oldScale.notificationScalePercent
+				&& reload.hudScalePercent() == oldScale.hudScalePercent(), "no repeated conversion on resize/restart");
+		}
+		TwinlyConfig integerScale = json.fromJson("{\"hudScale\":4}", TwinlyConfig.class);
+		integerScale.migrateScales(3, menu, toast, hud);
+		check(integerScale.hudScalePercent() == hud.percent(4), "pre-percentage HUD upgrade");
+		System.out.println("SCALE_RANGES_PASS " + ranges + " x 100 steps, migration, numeric entry and drag bounds");
 		TwinlyConfig c = new Gson().fromJson("{\"hudAlignment\":\"JUSTIFIED\"}", TwinlyConfig.class);
 		check(c.hudAlignment == HudAlignment.JUSTIFIED, "old alignment migrated");
 		check(Arrays.equals(c.pingThresholds(), PingThresholds.defaults()), "default ranges for old config");

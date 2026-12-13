@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.twinly.session.ChunkDeferral;
+import dev.twinly.session.LanWorld;
 import dev.twinly.session.PackReload;
 import dev.twinly.session.SessionLoad;
 import dev.twinly.session.SessionManager;
@@ -17,6 +18,8 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
@@ -36,6 +39,28 @@ public abstract class MinecraftMixin {
 	@Shadow public abstract @Nullable ClientPacketListener getConnection();
 
 	@Shadow public abstract boolean isRunning();
+
+	// Keep the actual integrated server installed for vanilla saving, ticks and shutdown.
+	// Only the remote session should get multiplayer menus, pause behavior and packet handling.
+	@Inject(method = {"isLocalServer", "hasSingleplayerServer"}, at = @At("HEAD"), cancellable = true)
+	private void twinly$remoteNotLocal(CallbackInfoReturnable<Boolean> cir) {
+		if (LanWorld.remoteContext((Minecraft) (Object) this)) cir.setReturnValue(false);
+	}
+
+	@Inject(method = "isMultiplayerServer", at = @At("HEAD"), cancellable = true)
+	private void twinly$remoteMultiplayer(CallbackInfoReturnable<Boolean> cir) {
+		if (LanWorld.remoteContext((Minecraft) (Object) this)) cir.setReturnValue(true);
+	}
+
+	@Inject(method = "getSingleplayerServer", at = @At("HEAD"), cancellable = true)
+	private void twinly$localOnlyForItsOwnSession(CallbackInfoReturnable<IntegratedServer> cir) {
+		if (LanWorld.remoteContext((Minecraft) (Object) this)) cir.setReturnValue(null);
+	}
+
+	@Inject(method = "disconnectFromWorld", at = @At("HEAD"), cancellable = true)
+	private void twinly$leaveServerOnly(Component reason, CallbackInfo ci) {
+		if (SessionManager.leaveRemoteOnly(reason)) ci.cancel();
+	}
 
 	@Inject(method = "setLevel", at = @At("HEAD"), cancellable = true)
 	private void twinly$setLevel(ClientLevel clientLevel, CallbackInfo ci) {
@@ -65,6 +90,10 @@ public abstract class MinecraftMixin {
 	private void twinly$disconnect(Screen screen, boolean keepResourcePacks, boolean stopSound, CallbackInfo ci) {
 		if (SessionManager.inBackground()) {
 			// A background session must never tear down the world the player is looking at.
+			ci.cancel();
+			return;
+		}
+		if (SessionManager.leaveRemoteOnly(ClientLevel.DEFAULT_QUIT_MESSAGE)) {
 			ci.cancel();
 			return;
 		}

@@ -28,9 +28,15 @@ import com.mojang.blaze3d.platform.InputConstants;
 public abstract class TwinlyScreen extends Screen {
 	public enum Style { PRIMARY, SECONDARY, GHOST, DANGER }
 
-	private record Hit(int x0, int y0, int x1, int y1, Runnable action, boolean silent) {
-		Hit(int x0, int y0, int x1, int y1, Runnable action) {
-			this(x0, y0, x1, y1, action, false);
+	/** Keep a stable target per control. Draw a draft while captured; only release commits. */
+	@FunctionalInterface
+	protected interface Drag {
+		void release(double x, double y);
+	}
+
+	private record Hit(int x0, int y0, int x1, int y1, Runnable action, boolean silent, @Nullable Drag drag) {
+		Hit(int x0, int y0, int x1, int y1, Runnable action, boolean silent) {
+			this(x0, y0, x1, y1, action, silent, null);
 		}
 
 		boolean contains(double mx, double my) {
@@ -72,6 +78,8 @@ public abstract class TwinlyScreen extends Screen {
 	protected @Nullable TextField focused;
 	protected boolean suppressHover;
 	private @Nullable String tooltip;
+	private @Nullable Drag captured;
+	private int captureButton;
 
 	protected TwinlyScreen(Component title, @Nullable Screen parent) {
 		super(title);
@@ -85,6 +93,7 @@ public abstract class TwinlyScreen extends Screen {
 
 	@Override
 	public void removed() {
+		captured = null;
 		focus(null);
 		super.removed();
 	}
@@ -160,13 +169,32 @@ public abstract class TwinlyScreen extends Screen {
 	// hit areas
 
 	protected boolean hovered(int x, int y, int w, int h) {
-		if (suppressHover) return false;
+		if (suppressHover || captured != null) return false;
 		if (clip != null && (mouseX < clip[0] || mouseY < clip[1] || mouseX >= clip[2] || mouseY >= clip[3])) return false;
 		return mouseX >= x && mouseY >= y && mouseX < x + w && mouseY < y + h;
 	}
 
 	/** Registers a clickable area. Later registrations win (drawn on top). */
 	protected void hit(int x, int y, int w, int h, Runnable action) {
+		register(x, y, w, h, action, null);
+	}
+
+	protected final void dragHit(int x, int y, int w, int h, Drag target) {
+		register(x, y, w, h, () -> {}, target);
+	}
+
+	/** Escape cancels the current draft before a modal can close or change. */
+	protected final boolean cancelDrag() {
+		if (captured == null) return false;
+		captured = null;
+		return true;
+	}
+
+	protected final boolean dragging(Drag target) {
+		return target == captured;
+	}
+
+	private void register(int x, int y, int w, int h, Runnable action, @Nullable Drag target) {
 		int x0 = x, y0 = y, x1 = x + w, y1 = y + h;
 		if (clip != null) {
 			x0 = Math.max(x0, clip[0]);
@@ -175,7 +203,7 @@ public abstract class TwinlyScreen extends Screen {
 			y1 = Math.min(y1, clip[3]);
 			if (x1 <= x0 || y1 <= y0) return;
 		}
-		hits.add(new Hit(x0, y0, x1, y1, action));
+		hits.add(new Hit(x0, y0, x1, y1, action, false, target));
 	}
 
 	/** Swallows clicks on everything drawn before (for modals). */
@@ -233,6 +261,7 @@ public abstract class TwinlyScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double guiX, double guiY, double dx, double dy) {
+		if (captured != null) return true;
 		updateUnits();
 		double mx = Gfx.mouseX(ui), my = Gfx.mouseY(ui);
 		for (int i = scrollAreas.size() - 1; i >= 0; i--) {
@@ -378,28 +407,53 @@ public abstract class TwinlyScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (captured != null) return true;
 		if (super.mouseClicked(event, doubleClick)) return true;
-		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
+		boolean primary = event.button() == InputConstants.MOUSE_BUTTON_LEFT;
+		if (!primary && event.button() != InputConstants.MOUSE_BUTTON_RIGHT) return false;
 		updateUnits();
 		double mx = Gfx.mouseX(ui), my = Gfx.mouseY(ui);
 		TextField before = focused;
 		for (int i = hits.size() - 1; i >= 0; i--) {
 			Hit h = hits.get(i);
 			if (h.contains(mx, my)) {
+				// A modal or ordinary control on top must also block right-clicks through it.
+				if (!primary && h.drag == null) return false;
 				if (focused == before) focus(null);
-				h.action.run();
+				if (h.drag != null) {
+					captured = h.drag;
+					captureButton = event.button();
+				} else h.action.run();
 				if (!h.silent) {
 					this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.0F, 0.35F));
 				}
 				return true;
 			}
 		}
-		focus(null);
+		if (primary) focus(null);
 		return false;
 	}
 
 	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		// The render pass reads the pointer every frame, including right-button drags.
+		return captured != null || super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		Drag target = captured;
+		if (target == null) return super.mouseReleased(event);
+		if (event.button() == captureButton) {
+			captured = null;
+			target.release(Gfx.mouseX(ui), Gfx.mouseY(ui));
+		}
+		return true;
+	}
+
+	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (event.key() == InputConstants.KEY_ESCAPE && cancelDrag()) return true;
 		TextField f = focused;
 		if (f != null) {
 			int key = event.key();

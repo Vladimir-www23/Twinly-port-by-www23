@@ -46,13 +46,13 @@ final class HubConnectModal implements HubModal {
 		}
 		Set<SessionEndpoint> seen = new LinkedHashSet<>();
 		ServerData current = hub.mc().getCurrentServer();
-		if (current != null) {
+		if (current != null && !(LanWorld.hosting() && current.isLan())) {
 			servers.add(new ServerOption(L10n.t("twinly.connect.current_server"), current.ip, current));
 			seen.add(SessionEndpoint.of(current.ip));
 		}
 		for (Session s : SessionManager.sessions()) {
 			ServerData d = s.serverData;
-			if (s.closed || d == null || !seen.add(SessionEndpoint.of(d.ip))) continue;
+			if (s.closed || d == null || (LanWorld.hosting() && !LanWorld.external(s)) || !seen.add(SessionEndpoint.of(d.ip))) continue;
 			servers.add(new ServerOption(L10n.t("twinly.connect.where_plays", s.name()), d.ip, d));
 		}
 		try {
@@ -144,7 +144,7 @@ final class HubConnectModal implements HubModal {
 	}
 
 	private void connectForeground() {
-		if (lan != null) return;
+		if (lan != null || LanWorld.hosting()) return;
 		ServerData target = target();
 		if (target == null) return;
 		List<Account> selected = candidates(target).stream().filter(a -> chosen.contains(a.id)).toList();
@@ -231,7 +231,7 @@ final class HubConnectModal implements HubModal {
 
 		int by = y + h - 32;
 		boolean foregroundBusy = SessionConnector.isForegroundBusy();
-		if (lan == null) {
+		if (lan == null && !LanWorld.hosting()) {
 			String foregroundLabel = L10n.t(foregroundBusy ? "twinly.connect.preparing" : "twinly.btn.connect_foreground");
 			int foregroundW = Math.min(hub.buttonWidth(foregroundLabel), iw);
 			int foregroundX = ix + iw - foregroundW;

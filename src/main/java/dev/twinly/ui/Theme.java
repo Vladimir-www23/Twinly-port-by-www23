@@ -37,6 +37,7 @@ public final class Theme {
 	private static Palette palette = Palette.BLUE;
 	public static final int SCRIM = 0x8C040407;
 	public static int PANEL = palette.panel;
+	static int logoStart = palette.logoStart, logoEnd = palette.logoEnd;
 	public static final int PANEL_BORDER = 0x16FFFFFF;
 	public static final int ROW = 0xFF15151D;
 	public static final int ROW_HOVER = 0xFF1B1B25;
@@ -65,12 +66,25 @@ public final class Theme {
 
 	public static void select(Palette value) {
 		palette = value;
+		logoStart = value.logoStart;
+		logoEnd = value.logoEnd;
 		PANEL = value.panel;
 		CONTROL = value.control;
 		CONTROL_HOVER = value.controlHover;
 		ACCENT = value.accent;
 		ACCENT_HI = value.accentHi;
 		ACCENT_SOFT = ARGB.multiplyAlpha(value.accent, 0.18f);
+	}
+
+	static void select(int[] colors) {
+		PANEL = colors[0];
+		CONTROL = colors[1];
+		CONTROL_HOVER = colors[2];
+		ACCENT = colors[3];
+		ACCENT_HI = colors[4];
+		ACCENT_SOFT = ARGB.multiplyAlpha(ACCENT, 0.18f);
+		logoStart = colors[5];
+		logoEnd = colors[6];
 	}
 
 	public static int ping(int ms) {

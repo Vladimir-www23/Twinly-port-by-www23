@@ -39,7 +39,7 @@ final class SessionInfoView {
 			else rows += field.slotRows;
 		}
 		metricHeight = (metrics + 1) / 2 * lineHeight;
-		inventoryHeight = hover ? rows * SLOT : SessionInventory.height(fields);
+		inventoryHeight = hover ? rows * SLOT : SessionInventory.height(fields, width - 2 * PADDING);
 	}
 
 	int height() {
@@ -219,6 +219,7 @@ final class SessionInfoView {
 			if (stack.isEmpty()) continue;
 			// itemDecorations() consults the foreground player's cooldowns. Only draw this stack's count.
 			g.item(player, stack, sx + 1, sy + 1, i);
+			if (SessionDecorations.shulker(g, player, stack, sx + 1, sy + 1)) continue;
 			if (stack.getCount() > 1) {
 				String count = Integer.toString(stack.getCount());
 				Gfx.textRight(g, count, Gfx.S, 7, sx + 18, sy + 14, 0xFF000000);

@@ -1,5 +1,8 @@
 accessWidener v2 official
 
+# Read the physical owner independently of the current client context. Never swap or replace it.
+accessible field net/minecraft/client/Minecraft singleplayerServer Lnet/minecraft/client/server/IntegratedServer;
+
 # Minecraft: per-session context swap
 accessible field net/minecraft/client/Minecraft user Lnet/minecraft/client/User;
 mutable field net/minecraft/client/Minecraft user Lnet/minecraft/client/User;

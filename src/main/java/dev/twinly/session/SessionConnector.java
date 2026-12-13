@@ -36,8 +36,17 @@ public final class SessionConnector {
 
 	/** Starts a connection on the client thread, returning any immediate error. */
 	public static String connect(Account account, ServerData server) {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc.isLocalServer()) return L10n.t("twinly.error.multiplayer_only");
+		if (LanWorld.hosting()) {
+			if (LanWorld.host() == null) return L10n.t("twinly.mixed.wait");
+			LanWorld world = LanWorld.current();
+			if (world != null) {
+				SessionEndpoint target = SessionEndpoint.of(server.ip);
+				if (target.port() == world.port() && ("127.0.0.1".equals(target.host())
+						|| "::1".equals(target.host()) || "localhost".equals(target.host()))) {
+					return connectLocal(account, world);
+				}
+			}
+		}
 		return start(account, server, null);
 	}
 
@@ -76,7 +85,7 @@ public final class SessionConnector {
 	public static @Nullable String connectForeground(Account account, ServerData server, Screen returnScreen,
 			BooleanSupplier stillRequested) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.isLocalServer()) return L10n.t("twinly.error.multiplayer_only");
+		if (LanWorld.hosting()) return L10n.t("twinly.error.multiplayer_only");
 		if (isForegroundBusy()) return L10n.t("twinly.error.foreground_busy");
 		String address = server.ip.strip();
 		if (!ServerAddress.isValidAddress(address)) return L10n.t("twinly.error.server_not_found", address);
@@ -99,7 +108,7 @@ public final class SessionConnector {
 					Notifications.push(Notifications.Kind.WARN, L10n.t("twinly.error.already_online", account.name, address), "");
 					return;
 				}
-				if (mc.isLocalServer() || (mc.level != null && !SessionManager.parkActive())) {
+				if (LanWorld.hosting() || (mc.level != null && !SessionManager.parkActive())) {
 					Notifications.push(Notifications.Kind.WARN, L10n.t("twinly.error.foreground_park"), "");
 					return;
 				}

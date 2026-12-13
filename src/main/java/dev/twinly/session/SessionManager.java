@@ -317,10 +317,13 @@ public final class SessionManager {
 	public static void tickBackground() {
 		if (current != null) return;
 		Minecraft mc = Minecraft.getInstance();
-		// If the owner unexpectedly left while a guest was active, let vanilla save and close
-		// the world outside any nested background packet context.
-		if (active != null && active.lanWorld != null && mc.isLocalServer() && LanWorld.host() == null) {
+		// If the owner unexpectedly left, save its world outside nested packet handling.
+		// Park an unrelated server temporarily so vanilla cannot tear down its connection.
+		if (active != null && !LanWorld.isHost(active) && LanWorld.hosting() && LanWorld.host() == null) {
+			Session resume = LanWorld.external(active) && !active.closed && mc.player != null ? active : null;
+			if (resume != null) parkToMenu(mc, resume);
 			mc.disconnectFromWorld(L10n.c("twinly.disconnect.left"));
+			if (resume != null && resume.isPlayable()) switchTo(resume);
 			return;
 		}
 		ForegroundLogin attempt = foregroundLogin;
@@ -395,7 +398,11 @@ public final class SessionManager {
 	public static boolean parkActive() {
 		Minecraft mc = Minecraft.getInstance();
 		Session session = active;
-		if (session == null || session.closed || current != null || mc.player == null || mc.isLocalServer()) return false;
+		if (session == null || session.closed || current != null || mc.player == null || LanWorld.hosting()) return false;
+		return parkToMenu(mc, session);
+	}
+
+	private static boolean parkToMenu(Minecraft mc, Session session) {
 		captureActive(mc, session);
 		ModCompat.onPark(session);
 		active = null;
@@ -437,7 +444,7 @@ public final class SessionManager {
 		Minecraft mc = Minecraft.getInstance();
 		if (current != null || foregroundLogin != null || target == active || target.closed) return false;
 		if (target.ctx.player == null || target.ctx.level == null || target.ctx.gameMode == null) return false;
-		if (mc.getSingleplayerServer() != null && !LanWorld.canSwitchTo(target)) {
+		if (!LanWorld.canSwitchTo(target)) {
 			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.notify.leave_singleplayer"), L10n.t("twinly.notify.leave_singleplayer_sub"));
 			return false;
 		}
@@ -500,7 +507,7 @@ public final class SessionManager {
 	public static void cycle(int dir) {
 		List<Session> playable = new ArrayList<>();
 		for (Session s : SESSIONS) {
-			if (s == active || (s.isPlayable() && (!Minecraft.getInstance().isLocalServer() || LanWorld.canSwitchTo(s)))) playable.add(s);
+			if (s == active || (s.isPlayable() && LanWorld.canSwitchTo(s))) playable.add(s);
 		}
 		if (playable.size() < 2) {
 			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.notify.nowhere_to_switch"), L10n.t("twinly.notify.nowhere_to_switch_sub"));
@@ -536,11 +543,20 @@ public final class SessionManager {
 		);
 	}
 
+	/** Esc -> Disconnect must not tear down a different game running in this process. */
+	public static boolean leaveRemoteOnly(Component reason) {
+		Session leaving = active;
+		if (current != null || leaving == null || !LanWorld.hosting() || !LanWorld.external(leaving)
+				|| !Minecraft.getInstance().isRunning() || LanWorld.host() == null) return false;
+		closeSession(leaving, reason);
+		return true;
+	}
+
 	public static void closeSession(Session s, Component reason) {
 		if (s.closed) return;
 		// The owner's in-memory connection controls the world lifetime, not a spare account.
 		if (s != active && LanWorld.isHost(s)) return;
-		if (s == active && s.lanWorld != null) {
+		if (s == active && !LanWorld.isHost(s) && LanWorld.hosting()) {
 			Session host = LanWorld.host();
 			if (host == null || !switchTo(host)) return;
 		}
@@ -562,9 +578,8 @@ public final class SessionManager {
 	/** Returns true if vanilla disconnect handling should be skipped. */
 	public static boolean onDisconnected(Session s, Component reason) {
 		if (s.closed) return true;
-		if (s == active && s.lanWorld != null && Minecraft.getInstance().isRunning()) {
-			// The server may kick only the guest (including when the owner stops sharing).
-			// Do not let the guest's normal disconnect screen shut down the integrated server.
+		if (s == active && !LanWorld.isHost(s) && LanWorld.hosting() && Minecraft.getInstance().isRunning()) {
+			// A LAN guest disconnect or an unrelated server kick must not stop the owner.
 			Session host = LanWorld.host();
 			if (host != null) switchTo(host);
 		}
@@ -592,7 +607,7 @@ public final class SessionManager {
 		}
 		// Save and Quit (even from the guest's screen) owns the entire local world. Never
 		// park its in-memory owner or its loopback connections across different saves.
-		if (mc.getSingleplayerServer() != null) {
+		if (LanWorld.hosting()) {
 			for (Session s : SESSIONS) {
 				if (!s.closed && (LanWorld.isHost(s) || s.lanWorld != null)) {
 					markClosed(s, L10n.c("twinly.disconnect.left"));

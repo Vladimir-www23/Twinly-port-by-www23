@@ -3,8 +3,8 @@ package dev.twinly.ui;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.twinly.L10n;
 import dev.twinly.SessionInfoField;
-import dev.twinly.session.InventoryActions;
 import dev.twinly.session.InventoryActions.Target;
+import dev.twinly.session.InventoryActions;
 import dev.twinly.session.Session;
 import java.util.EnumSet;
 import java.util.List;
@@ -33,7 +33,13 @@ final class SessionInventory {
 	private @Nullable Target editing;
 	private int slotX, slotY;
 
-	static int height(EnumSet<SessionInfoField> fields) {
+	static int height(EnumSet<SessionInfoField> fields, int width) {
+		int gridHeight = gridHeight(fields);
+		if (!fields.contains(SessionInfoField.INVENTORY) && !fields.contains(SessionInfoField.HOTBAR)) return gridHeight;
+		return InventoryLegend.layout(width, GRID, gridHeight).height();
+	}
+
+	private static int gridHeight(EnumSet<SessionInfoField> fields) {
 		int h = upperHeight(fields);
 		if (fields.contains(SessionInfoField.INVENTORY)) h += 12 + 3 * SLOT;
 		if (fields.contains(SessionInfoField.HOTBAR)) h += 12 + SLOT;
@@ -101,11 +107,8 @@ final class SessionInventory {
 			}
 		}
 		if (main || hotbar) {
-			boolean edit = InventoryActions.available(session, player);
-			String hint = edit ? L10n.t("twinly.inventory.controls", Hud.keyName(hub.mc().options.keyDrop))
-				: L10n.t("twinly.inventory.read_only");
-			Gfx.textRight(g, Gfx.ellipsize(hint, Gfx.R, 7, GRID - 57), Gfx.R, 7,
-				left + GRID - 1, top + 6, edit ? Theme.TEXT_DIM : Theme.TEXT_MUTED);
+			InventoryLegend.layout(width, GRID, gridHeight(fields))
+				.draw(hub, g, x, y, InventoryActions.available(session, player));
 		}
 	}
 
@@ -143,6 +146,7 @@ final class SessionInventory {
 
 	private static void item(GuiGraphicsExtractor g, LocalPlayer player, ItemStack stack, int index, int x, int y) {
 		g.item(player, stack, x + 1, y + 1, index);
+		if (SessionDecorations.shulker(g, player, stack, x + 1, y + 1)) return;
 		// Vanilla itemDecorations would read the foreground player's cooldown.
 		if (stack.isBarVisible()) {
 			Gfx.rect(g, x + 3, y + 14, 13, 2, 0xFF000000);

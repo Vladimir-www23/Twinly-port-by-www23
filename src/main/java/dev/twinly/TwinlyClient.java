@@ -78,9 +78,8 @@ public class TwinlyClient implements ClientModInitializer {
 			if (screen instanceof PauseScreen pause && pause.showsPauseMenu()) {
 				Screens.getWidgets(screen).add(BrandIcon.button(6, 6, L10n.c("twinly.menu.pause_btn"),
 					() -> mc.gui.setScreen(new HubScreen(screen))));
-			} else if (screen instanceof JoinMultiplayerScreen || screen instanceof TitleScreen) {
-				int x = screen instanceof JoinMultiplayerScreen ? 6 : w - 30;
-				Button button = BrandIcon.button(x, 6, menuLabel(), () -> mc.gui.setScreen(new HubScreen(screen)));
+			} else if (screen instanceof JoinMultiplayerScreen) {
+				Button button = BrandIcon.button(6, 6, menuLabel(), () -> mc.gui.setScreen(new HubScreen(screen)));
 				Screens.getWidgets(screen).add(button);
 				ScreenEvents.afterTick(screen).register(s -> {
 					Component next = menuLabel();
@@ -89,7 +88,9 @@ public class TwinlyClient implements ClientModInitializer {
 						button.setTooltip(Tooltip.create(next));
 					}
 				});
-				// The hub key works in the menus too, where key bindings are not ticked.
+			}
+			// Keep the menu shortcut independent of the button: the title screen is keyboard-only.
+			if (screen instanceof JoinMultiplayerScreen || screen instanceof TitleScreen) {
 				ScreenKeyboardEvents.afterKeyPress(screen).register((s, event) -> {
 					if (hubKey.matches(event) && !(s.getFocused() instanceof EditBox)) mc.gui.setScreen(new HubScreen(s));
 				});

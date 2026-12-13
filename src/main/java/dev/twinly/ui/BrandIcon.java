@@ -2,8 +2,6 @@ package dev.twinly.ui;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
-import java.util.EnumMap;
-import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -18,17 +16,24 @@ import net.minecraft.util.ARGB;
 public final class BrandIcon {
 	private static final int TEXTURE_SIZE = 128;
 	private static final Identifier ORIGINAL = Identifier.fromNamespaceAndPath("twinly", "icon_lime.png");
-	private static final Map<Theme.Palette, Identifier> ASSETS = new EnumMap<>(Theme.Palette.class);
+	// One reusable texture ID, including after edits or an arbitrary number of custom palettes.
+	private static final Identifier DYNAMIC = Identifier.fromNamespaceAndPath("twinly", "dynamic/menu_logo");
+	private static Identifier texture;
+	private static int currentStart, currentEnd;
 
 	private BrandIcon() {}
 
 	public static void draw(GuiGraphicsExtractor graphics, int x, int y, int size) {
-		Identifier texture = ASSETS.computeIfAbsent(Theme.palette(), BrandIcon::createTexture);
+		if (texture == null || currentStart != Theme.logoStart || currentEnd != Theme.logoEnd) {
+			currentStart = Theme.logoStart;
+			currentEnd = Theme.logoEnd;
+			texture = createTexture(currentStart, currentEnd);
+		}
 		graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0,
 			size, size, TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_SIZE);
 	}
 
-	private static Identifier createTexture(Theme.Palette palette) {
+	private static Identifier createTexture(int start, int end) {
 		try (var input = BrandIcon.class.getResourceAsStream("/assets/twinly/icon_lime.png")) {
 			if (input == null) return ORIGINAL;
 			try (NativeImage source = NativeImage.read(input)) {
@@ -39,13 +44,12 @@ public final class BrandIcon {
 					for (int x = 0; x < source.getWidth(); x++) {
 						int alpha = ARGB.alpha(source.getPixel(x, y));
 						float blend = Math.clamp((0.8f * x + 0.2f * y) / (source.getWidth() - 1), 0, 1);
-						int gradient = ARGB.srgbLerp(blend, palette.logoStart, palette.logoEnd);
+						int gradient = ARGB.srgbLerp(blend, start, end);
 						colored.setPixel(x, y, alpha == 0 ? 0 : (alpha << 24) | (gradient & 0xFFFFFF));
 					}
 				}
-				Identifier id = Identifier.fromNamespaceAndPath("twinly", "dynamic/logo_" + palette.ordinal());
-				Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "Twinly logo", colored));
-				return id;
+				Minecraft.getInstance().getTextureManager().register(DYNAMIC, new DynamicTexture(() -> "Twinly logo", colored));
+				return DYNAMIC;
 			}
 		} catch (IOException exception) {
 			return ORIGINAL;

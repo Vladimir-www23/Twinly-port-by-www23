@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.util.ARGB;
 import org.jspecify.annotations.Nullable;
 
@@ -28,6 +29,11 @@ final class HubSessionsTab {
 		int r = right;
 		if (hub.canAdd()) {
 			r = hub.action(g, r, top, L10n.t("twinly.btn.connect"), Icon.ADD, TwinlyScreen.Style.PRIMARY, () -> hub.openModal(new HubConnectModal(hub, null)));
+			if (!hub.inMenu() && SessionManager.active() != null) {
+				r = hub.action(g, r, top, L10n.t("twinly.sessions.singleplayer"), Icon.GLOBE, TwinlyScreen.Style.SECONDARY, () -> {
+					if (SessionManager.parkActive()) hub.mc().gui.setScreen(new SelectWorldScreen(hub.mc().gui.screen()));
+				});
+			}
 			r = hub.action(g, r, top, L10n.t("twinly.btn.profiles"), Icon.BOOKMARK, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(new HubProfilesModal(hub)));
 		} else {
 			LanWorld world = LanWorld.current();
@@ -35,6 +41,8 @@ final class HubSessionsTab {
 				world == null ? L10n.t("twinly.lan.open") : null, () -> {
 					if (world != null && world.equals(LanWorld.current())) hub.openModal(new HubConnectModal(hub, null, world));
 				});
+			r = hub.action(g, r, top, L10n.t("twinly.mixed.server"), Icon.SERVER, TwinlyScreen.Style.PRIMARY,
+				() -> hub.openModal(new HubConnectModal(hub, null)));
 		}
 		if (list.stream().anyMatch(Session::isPlayable)) {
 			r = hub.action(g, r, top, L10n.t("twinly.btn.broadcast"), Icon.SEND, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(new HubChatModals.Broadcast(hub)));

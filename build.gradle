@@ -93,7 +93,8 @@ java {
 def twinlyChecks = [
     checkHudLayout: 'dev.twinly.ui.HudLayoutTest',
     checkSessionInfo: 'dev.twinly.ui.SessionInfoCheck',
-    checkSwitchDiagnostics: 'dev.twinly.diagnostics.SwitchDiagnosticsCheck'
+    checkSwitchDiagnostics: 'dev.twinly.diagnostics.SwitchDiagnosticsCheck',
+    checkPalette: 'dev.twinly.ui.PaletteCheck'
 ]
 
 twinlyChecks.each { taskName, entry ->
@@ -109,6 +110,7 @@ twinlyChecks.each { taskName, entry ->
 // Standalone checks above are entry points, not JUnit suites.
 tasks.named('test') {
     exclude 'dev/twinly/ui/HudLayoutTest*.class', 'dev/twinly/ui/SessionInfoCheck.class',
-            'dev/twinly/diagnostics/SwitchDiagnosticsCheck.class'
+            'dev/twinly/diagnostics/SwitchDiagnosticsCheck.class',
+            'dev/twinly/ui/PaletteCheck*.class'
 }
 

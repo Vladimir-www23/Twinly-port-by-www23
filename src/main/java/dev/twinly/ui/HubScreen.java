@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.twinly.L10n;
 import dev.twinly.TwinlyClient;
 import dev.twinly.account.AccountStore;
+import dev.twinly.session.LanWorld;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionManager;
 import net.minecraft.client.Minecraft;
@@ -88,6 +89,7 @@ public final class HubScreen extends TwinlyScreen {
 	}
 
 	void openModal(@Nullable HubModal m) {
+		if (modal != m) cancelDrag();
 		if (modal != null && modal != m) modal.closed();
 		modal = m;
 		focus(null);
@@ -109,7 +111,7 @@ public final class HubScreen extends TwinlyScreen {
 	}
 
 	boolean canAdd() {
-		return !this.minecraft.isLocalServer();
+		return !LanWorld.hosting();
 	}
 
 	static boolean chatChar(int cp) {
@@ -285,6 +287,7 @@ public final class HubScreen extends TwinlyScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (event.key() == InputConstants.KEY_ESCAPE && cancelDrag()) return true;
 		if (tab == Tab.SESSIONS && modal == null && inventory.key(this, event)) return true;
 		int key = event.key();
 		if (modal instanceof KeybindModal keys && keys.capture(event)) return true;

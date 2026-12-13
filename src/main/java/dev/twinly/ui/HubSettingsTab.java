@@ -15,10 +15,16 @@ final class HubSettingsTab {
 	private static final String[] MODIFIERS = {"ALT", "CTRL", "SHIFT", "OFF"};
 
 	private final HubScreen hub;
+	private final PercentControl.Slider menuScale;
+	private final PercentControl.Slider notificationScale;
+	private final PercentControl.Slider hudScale;
 	private float lastHeight = 400;
 
 	HubSettingsTab(HubScreen hub) {
 		this.hub = hub;
+		hudScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().setHudScalePercent(value));
+		menuScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().hubScalePercent = value);
+		notificationScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().notificationScalePercent = value);
 	}
 
 	void draw(GuiGraphicsExtractor g, int cx, int cy, int cw, int ch) {
@@ -32,12 +38,12 @@ final class HubSettingsTab {
 		s.toggle("keepSessions", L10n.t("twinly.settings.keep_sessions"), null, c.keepSessions, v -> c.keepSessions = v);
 		s.section(L10n.t("twinly.settings.appearance"));
 		s.palette(c);
-		s.scale(L10n.t("twinly.settings.hub_scale"), c.hubScalePercent, 50, 200, value -> c.hubScalePercent = value);
-		s.scale(L10n.t("twinly.settings.notification_scale"), c.notificationScalePercent, 50, 200, value -> c.notificationScalePercent = value);
+		s.scale(L10n.t("twinly.settings.hub_scale"), c.hubScalePercent, menuScale);
+		s.scale(L10n.t("twinly.settings.notification_scale"), c.notificationScalePercent, notificationScale);
 		s.section(L10n.t("twinly.settings.hud"));
 		s.toggle("hud", L10n.t("twinly.settings.hud_show"), null, c.hud, v -> c.hud = v);
 		s.toggle("hudHints", L10n.t("twinly.settings.hud_hints"), null, c.hudHints, v -> c.hudHints = v);
-		s.scale(L10n.t("twinly.settings.hud_scale"), Gfx.hudScalePercent(), 0, 400, c::setHudScalePercent);
+		s.scale(L10n.t("twinly.settings.hud_scale"), Gfx.hudScalePercent(), hudScale);
 		s.segmented(L10n.t("twinly.settings.hud_layout"),
 			new String[] {L10n.t("twinly.settings.hud_vertical"), L10n.t("twinly.settings.hud_horizontal")},
 			c.hudHorizontal ? 1 : 0, index -> c.hudHorizontal = index == 1);
@@ -207,33 +213,43 @@ final class HubSettingsTab {
 			end();
 		}
 
-		void scale(String title, int percent, int minimum, int maximum, IntConsumer set) {
-			float mid = label(title, null, true, x);
-			PercentControl.draw(hub, g, x + w, mid, Math.min(116, w / 3), percent, minimum, maximum, value -> {
-				set.accept(value);
-				TwinlyConfig.save();
-			});
+		void scale(String title, int percent, PercentControl.Slider slider) {
+			int width = Math.clamp(w - 186, 48, 116);
+			float mid = label(Gfx.ellipsize(title, Gfx.R, 8, w - width - 82), null, true, x);
+			slider.draw(g, x + w, mid, width, percent);
 			end();
 		}
 
 		void palette(TwinlyConfig config) {
 			float mid = label(L10n.t("twinly.settings.palette"), null, true, x);
-			Theme.Palette[] palettes = Theme.Palette.values();
-			for (int i = 0; i < palettes.length; i++) {
-				Theme.Palette palette = palettes[i];
-				int center = x + w - 8 - (palettes.length - 1 - i) * 20;
-				int top = Math.round(mid) - 8;
-				if (config.palette == palette) Gfx.circle(g, center, mid, 8, Theme.TEXT);
-				Gfx.circle(g, center, mid, 6, palette.accent);
-				if (!hub.hasModal() && hub.hovered(center - 8, top, 16, 16)) {
-					hub.tooltip(L10n.t("twinly.settings.palette_" + palette.name().toLowerCase(Locale.ROOT)));
-				}
-				hub.hit(center - 8, top, 16, 16, () -> {
-					config.palette = palette;
-					Theme.select(palette);
+			MenuPalettes library = config.menuPalettes;
+			var current = library.current(config);
+			int count = 1; // The editor button stays available even when all choices are hidden.
+			for (var entry : library.all()) if (library.visible(entry)) count++;
+			int columns = Math.max(1, (w - 70) / 20);
+			int slot = 0;
+			for (var entry : library.all()) {
+				if (!library.visible(entry)) continue;
+				int remaining = Math.min(columns - slot % columns, count - slot);
+				int center = x + w - 8 - (remaining - 1) * 20;
+				int rowMid = Math.round(mid) + slot / columns * 20;
+				if (current == entry) Gfx.circle(g, center, rowMid, 8, Theme.TEXT);
+				Gfx.circle(g, center, rowMid, 6, entry.accent());
+				if (!hub.hasModal() && hub.hovered(center - 8, rowMid - 8, 16, 16)) hub.tooltip(entry.label());
+				hub.hit(center - 8, rowMid - 8, 16, 16, () -> {
+					library.select(config, entry);
 					TwinlyConfig.save();
 				});
+				slot++;
 			}
+			int extra = slot / columns * 20;
+			int plusX = x + w - 16, plusY = Math.round(mid) + extra - 8;
+			boolean hover = !hub.hasModal() && hub.hovered(plusX, plusY, 16, 16);
+			Gfx.circle(g, plusX + 8, plusY + 8, 8, hover ? Theme.CONTROL_HOVER : Theme.CONTROL);
+			Gfx.icon(g, Icon.ADD, 10, plusX + 8, plusY + 8, hover ? Theme.TEXT : Theme.TEXT_DIM);
+			if (hover) hub.tooltip(L10n.t("twinly.palette.configure"));
+			hub.hit(plusX, plusY, 16, 16, () -> hub.openModal(new PaletteEditorModal(hub, current, false)));
+			y += extra;
 			end();
 		}
 

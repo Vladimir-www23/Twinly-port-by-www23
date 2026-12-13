@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.Window;
 import dev.twinly.L10n;
 import dev.twinly.TwinlyConfig;
+import dev.twinly.UiScale;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -69,47 +70,63 @@ public final class Gfx {
 		return clampScale(mcScale());
 	}
 
-	/** Keep the hub's compact layout usable on small windows at higher percentages. */
+	/** Migrate only once the window and Minecraft GUI scale are available, not at mod init. */
+	private static TwinlyConfig scaleConfig() {
+		TwinlyConfig config = TwinlyConfig.get();
+		if (config.needsScaleMigration()) {
+			Window window = Minecraft.getInstance().getWindow();
+			if (window.getWidth() > 0 && window.getHeight() > 0 && window.getGuiScale() > 0) {
+				config.migrateScales(screenScale(), menuLimits(), notificationLimits(), hudLimits(true));
+				TwinlyConfig.save();
+			}
+		}
+		return config;
+	}
+
+	private static UiScale limits(int width, int height) {
+		Window window = Minecraft.getInstance().getWindow();
+		return UiScale.fit(window.getWidth(), window.getHeight(), width, height, screenScale());
+	}
+
+	private static UiScale menuLimits() {
+		return limits(320, 240); // Smallest supported hub and scrollable dialogs.
+	}
+
+	private static UiScale notificationLimits() {
+		return limits(220, 230); // Four two-line toasts and the switch banner, with margins.
+	}
+
+	private static UiScale hudLimits(boolean preview) {
+		int[] size = Hud.size(preview);
+		return limits(size[0] + 12, size[1] + 12); // Include both six-unit outer margins.
+	}
+
 	static float hubScale() {
-		return interfaceScale(TwinlyConfig.get().hubScalePercent, 320, 240);
+		return menuLimits().pixels(scaleConfig().hubScalePercent);
 	}
 
 	static float notificationScale() {
-		return interfaceScale(TwinlyConfig.get().notificationScalePercent, 220, 230);
+		return notificationLimits().pixels(scaleConfig().notificationScalePercent);
 	}
 
-	private static float interfaceScale(int percent, int minimumWidth, int minimumHeight) {
-		Window window = Minecraft.getInstance().getWindow();
-		float fits = Math.max(0.1f, Math.min(window.getWidth() / (float) minimumWidth,
-			window.getHeight() / (float) minimumHeight));
-		return Math.min(fits, screenScale() * percent / 100f);
-	}
-
-	/** Physical pixels per widget unit, including fractional sizes. */
 	public static float hudScale() {
 		return hudScale(true);
 	}
 
 	static float hudScale(boolean preview) {
-		HudScale limits = hudLimits(preview);
-		int scale = TwinlyConfig.get().hudScalePercent(limits.small(), limits.normal(), limits.full());
-		return scale <= 100
-			? limits.small() + (limits.normal() - limits.small()) * scale / 100
-			: limits.normal() + (limits.full() - limits.normal()) * (scale - 100) / 300;
+		return hudLimits(preview).pixels(hudScalePercent());
 	}
 
 	static int hudScalePercent() {
-		HudScale limits = hudLimits(true);
-		return TwinlyConfig.get().hudScalePercent(limits.small(), limits.normal(), limits.full());
+		return scaleConfig().hudScalePercent();
 	}
 
-	private record HudScale(float small, float normal, float full) {}
+	static int menuPercentFor(float pixels) {
+		return menuLimits().percent(pixels);
+	}
 
-	private static HudScale hudLimits(boolean preview) {
-		Window window = Minecraft.getInstance().getWindow();
-		int[] size = Hud.size(preview);
-		float fits = Math.max(0.01f, Math.min(window.getWidth() / (size[0] + 12f), window.getHeight() / (size[1] + 12f)));
-		return new HudScale(Math.min(0.20f, fits * 0.1f), Math.min(screenScale(), fits * 0.8f), fits);
+	static int hudPercentFor(float pixels) {
+		return hudLimits(true).percent(pixels);
 	}
 
 	/** A widget can use a fractional transform while choosing the nearest available font atlas. */

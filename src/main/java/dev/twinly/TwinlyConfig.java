@@ -2,6 +2,7 @@ package dev.twinly;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.twinly.ui.MenuPalettes;
 import dev.twinly.ui.Theme;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,6 +30,8 @@ public final class TwinlyConfig {
 	public String switchModifier = "ALT";
 	/** 0..1 of free screen space (0,0 = top-left). */
 	public float hudX = 0, hudY = 0;
+	/** Missing in 1.2 and earlier: defer normalization until the window exists. */
+	private int uiScaleVersion;
 	private int hudScalePercent = -1;
 	/** Integer scale from Twinly 1.0.1. Migrated once the window dimensions are known. */
 	private @Nullable Integer hudScale;
@@ -46,6 +49,7 @@ public final class TwinlyConfig {
 	private int[] hudPingThresholdsMs = PingThresholds.defaults();
 	public HudAlignment hudAlignment = HudAlignment.JUSTIFIED;
 	public Theme.Palette palette = Theme.Palette.BLUE;
+	public MenuPalettes menuPalettes = new MenuPalettes();
 	public int hubScalePercent = 100;
 	public int notificationScalePercent = 100;
 
@@ -85,38 +89,43 @@ public final class TwinlyConfig {
 		if (instance.sessionTooltip == null) instance.sessionTooltip = SessionInfoField.defaults(true);
 		if (instance.sessionDetails == null) instance.sessionDetails = SessionInfoField.defaults(false);
 		if (instance.sessionPins == null) instance.sessionPins = SessionInfoField.defaultPins();
-		if (instance.hudScalePercent >= 0) {
-			instance.hudScalePercent = Math.clamp(instance.hudScalePercent, 0, 400);
-			instance.hudScale = null;
-		} else if (instance.hudScale == null || instance.hudScale <= 0) {
-			instance.setHudScalePercent(100);
+		if (!instance.needsScaleMigration()) {
+			instance.hubScalePercent = UiScale.clamp(instance.hubScalePercent);
+			instance.notificationScalePercent = UiScale.clamp(instance.notificationScalePercent);
+			instance.setHudScalePercent(instance.hudScalePercent);
 		}
 		instance.hudX = Math.max(0, Math.min(instance.hudX, 1));
 		instance.hudY = Math.max(0, Math.min(instance.hudY, 1));
-		instance.hubScalePercent = Math.clamp(instance.hubScalePercent, 50, 200);
-		instance.notificationScalePercent = Math.clamp(instance.notificationScalePercent, 50, 200);
 		if (!PingThresholds.valid(instance.hudPingThresholdsMs)) instance.hudPingThresholdsMs = PingThresholds.defaults();
 		if (instance.hudAlignment == null) instance.hudAlignment = HudAlignment.JUSTIFIED;
-		if (instance.palette == null) instance.palette = Theme.Palette.BLUE;
-		Theme.select(instance.palette);
+		if (instance.menuPalettes == null) instance.menuPalettes = new MenuPalettes();
+		instance.menuPalettes.load(instance);
 		if (!java.util.List.of("ALT", "CTRL", "SHIFT", "OFF").contains(instance.switchModifier)) instance.switchModifier = "ALT";
 		save();
 	}
 
-	public int hudScalePercent(float smallest, float normal, float full) {
-		if (hudScalePercent >= 0) return hudScalePercent;
-		if (hudScale == null || hudScale <= 0) return 100;
-		float old = Math.clamp(hudScale, smallest, full);
-		int percent = old <= normal
-			? Math.round(100 * (old - smallest) / (normal - smallest))
-			: 100 + Math.round(300 * (old - normal) / (full - normal));
-		setHudScalePercent(percent);
-		save();
-		return hudScalePercent;
+	public boolean needsScaleMigration() {
+		return uiScaleVersion < 1;
+	}
+
+	/** Called once with the real window bounds. Preserve the 1.0.1 integer HUD setting too. */
+	public void migrateScales(int guiScale, UiScale menu, UiScale notifications, UiScale hud) {
+		if (!needsScaleMigration()) return;
+		hubScalePercent = menu.legacyInterface(hubScalePercent, guiScale);
+		notificationScalePercent = notifications.legacyInterface(notificationScalePercent, guiScale);
+		int panel = hudScalePercent < 0 && hudScale != null && hudScale > 0
+			? hud.percent(hudScale)
+			: hud.legacyHud(hudScalePercent < 0 ? 100 : hudScalePercent, guiScale);
+		setHudScalePercent(panel);
+		uiScaleVersion = 1;
+	}
+
+	public int hudScalePercent() {
+		return UiScale.clamp(hudScalePercent);
 	}
 
 	public void setHudScalePercent(int percent) {
-		hudScalePercent = Math.clamp(percent, 0, 400);
+		hudScalePercent = UiScale.clamp(percent);
 		hudScale = null;
 	}
 
