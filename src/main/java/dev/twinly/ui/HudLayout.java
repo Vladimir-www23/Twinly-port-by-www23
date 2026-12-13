@@ -16,12 +16,16 @@ record HudLayout(int count, int columns, int cellWidth, int cellHeight, int gap,
 		HudAlignment alignment = config.hudAlignment;
 		boolean stacked = alignment == HudAlignment.CENTER || alignment == HudAlignment.JUSTIFIED;
 		// Reserve stable slots; changing values must not make the panel jump or change scale.
-		int extras = (config.hudCpu ? 54 : 0) + (config.hudChunks ? 55 : 0)
-			+ (config.hudHealth ? 34 : 0) + (config.hudFood ? 35 : 0);
+		int extras = HudMetrics.width(config, false);
+		int secondary = HudMetrics.width(config, true);
 		int cellWidth = stacked
 			? Math.max(horizontal ? 116 : 140, 75 + extras)
 			: 150 + extras;
 		int cellHeight = stacked ? (alignment == HudAlignment.JUSTIFIED ? 34 : 25) : horizontal ? 20 : 16;
+		if (secondary > 0) {
+			cellWidth = Math.max(cellWidth, secondary + 16);
+			cellHeight += HudMetrics.SECOND_LINE;
+		}
 		int gap = horizontal ? 4 : 0;
 		// Wrap crowded horizontal panels instead of shrinking nine cards into a single unreadable strip.
 		int columns = horizontal ? Math.max(1, Math.min(slots, Math.max(2, 640 / (cellWidth + gap)))) : 1;

@@ -74,6 +74,9 @@ public final class Session {
 	/** Chunk packets kept unparsed while in the background. */
 	final ChunkDeferral deferred = new ChunkDeferral();
 
+	/** Non-null only for an account joining our own published world. */
+	@Nullable LanWorld lanWorld;
+
 	public int unreadChat;
 	public @Nullable Component lastChat;
 	public long lastChatAt;
@@ -146,7 +149,7 @@ public final class Session {
 
 	public String serverAddress() {
 		ServerData data = serverData;
-		return data != null ? data.ip : "-";
+		return data != null ? data.ip : LanWorld.isHost(this) ? L10n.t("twinly.sessions.singleplayer") : "-";
 	}
 
 	public @Nullable PlayerTabOverlay tabList() {

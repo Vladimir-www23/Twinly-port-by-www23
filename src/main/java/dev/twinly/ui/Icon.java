@@ -36,5 +36,7 @@ public final class Icon {
 	public static final int COMMENT = 0xEA6B;
 	public static final int SEND = 0xEC0F;
 	public static final int BOOKMARK = 0xEAA5;
+	public static final int PIN = 0xEB2B;
+	public static final int PINNED = 0xEBA0;
 	public static final int ROCKET = 0xEB44;
 }

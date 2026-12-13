@@ -1,5 +1,7 @@
 package dev.twinly.session;
 
+import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -182,6 +184,7 @@ public final class ServerPacks {
 		boolean keep = wanted.isEmpty()
 			? APPLIED.isEmpty() || Objects.equals(appliedServer, target.serverAddress())
 			: List.copyOf(APPLIED.entrySet()).equals(List.copyOf(wanted.entrySet()));
+		SwitchDiagnostics.mark(keep ? Kind.PACK_STACK_KEPT : Kind.PACK_STACK_CHANGED);
 		if (!keep) {
 			// The reload this causes runs without the loading screen (PackReload).
 			PackReload.allowQuiet();

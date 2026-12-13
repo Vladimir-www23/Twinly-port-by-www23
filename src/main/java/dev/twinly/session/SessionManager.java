@@ -1,12 +1,14 @@
 package dev.twinly.session;
 
+import dev.twinly.L10n;
 import dev.twinly.TwinlyClient;
 import dev.twinly.TwinlyConfig;
-import dev.twinly.L10n;
 import dev.twinly.account.Account;
 import dev.twinly.account.AccountAuth;
 import dev.twinly.account.AccountStore;
 import dev.twinly.compat.ModCompat;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
+import dev.twinly.diagnostics.SwitchDiagnostics;
 import dev.twinly.ui.Notifications;
 import dev.twinly.ui.SessionAlerts;
 import java.util.ArrayList;
@@ -315,6 +317,12 @@ public final class SessionManager {
 	public static void tickBackground() {
 		if (current != null) return;
 		Minecraft mc = Minecraft.getInstance();
+		// If the owner unexpectedly left while a guest was active, let vanilla save and close
+		// the world outside any nested background packet context.
+		if (active != null && active.lanWorld != null && mc.isLocalServer() && LanWorld.host() == null) {
+			mc.disconnectFromWorld(L10n.c("twinly.disconnect.left"));
+			return;
+		}
 		ForegroundLogin attempt = foregroundLogin;
 		Screen screen = mc.gui.screen();
 		if (attempt != null && mc.level == null && (screen == attempt.returnScreen()
@@ -429,11 +437,12 @@ public final class SessionManager {
 		Minecraft mc = Minecraft.getInstance();
 		if (current != null || foregroundLogin != null || target == active || target.closed) return false;
 		if (target.ctx.player == null || target.ctx.level == null || target.ctx.gameMode == null) return false;
-		if (mc.getSingleplayerServer() != null) {
+		if (mc.getSingleplayerServer() != null && !LanWorld.canSwitchTo(target)) {
 			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.notify.leave_singleplayer"), L10n.t("twinly.notify.leave_singleplayer_sub"));
 			return false;
 		}
 
+		int trace = SwitchDiagnostics.beginSwitch();
 		Session prev = active;
 		Screen menu = prev == null && mc.level == null ? mc.gui.screen() : null;
 		if (prev != null && !prev.closed) captureActive(mc, prev);
@@ -443,7 +452,9 @@ public final class SessionManager {
 		target.ctx.screen = null;
 		target.ctx.apply(mc);
 		if (menu != null) menu.removed();
+		long engineStart = SwitchDiagnostics.startTimer();
 		mc.updateLevelInEngines(target.ctx.level);
+		SwitchDiagnostics.finishTimer(Kind.WORLD_ENGINE_UPDATE, engineStart);
 		mc.setCameraEntity(target.ctx.player);
 		LocalPlayer player = target.ctx.player;
 		player.input = new KeyboardInput(mc.options);
@@ -458,11 +469,13 @@ public final class SessionManager {
 			tl.broadcastClientInformation(mc.options.buildPlayerInformation());
 			mc.options.setServerRenderDistance(tl.serverChunkRadius);
 			if (target.searchDirty && mc.level != null) {
+				long searchStart = SwitchDiagnostics.startTimer();
 				target.searchDirty = false;
 				var book = player.getRecipeBook();
 				book.rebuildCollections();
 				tl.searchTrees().updateRecipes(book, mc.level);
 				tl.searchTrees().updateCreativeTags(List.copyOf(CreativeModeTabs.searchTab().getDisplayItems()));
+				SwitchDiagnostics.finishTimer(Kind.SEARCH_REBUILD, searchStart);
 			}
 		}
 		ServerPacks.onSwitch(prev, target);
@@ -480,13 +493,14 @@ public final class SessionManager {
 		}
 		if (mc.gui.screen == null) mc.mouseHandler.grabMouse();
 		Notifications.switched(target);
+		SwitchDiagnostics.endSwitch(trace);
 		return true;
 	}
 
 	public static void cycle(int dir) {
 		List<Session> playable = new ArrayList<>();
 		for (Session s : SESSIONS) {
-			if (s == active || s.isPlayable()) playable.add(s);
+			if (s == active || (s.isPlayable() && (!Minecraft.getInstance().isLocalServer() || LanWorld.canSwitchTo(s)))) playable.add(s);
 		}
 		if (playable.size() < 2) {
 			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.notify.nowhere_to_switch"), L10n.t("twinly.notify.nowhere_to_switch_sub"));
@@ -524,6 +538,12 @@ public final class SessionManager {
 
 	public static void closeSession(Session s, Component reason) {
 		if (s.closed) return;
+		// The owner's in-memory connection controls the world lifetime, not a spare account.
+		if (s != active && LanWorld.isHost(s)) return;
+		if (s == active && s.lanWorld != null) {
+			Session host = LanWorld.host();
+			if (host == null || !switchTo(host)) return;
+		}
 		if (s == active) {
 			Minecraft.getInstance().disconnectFromWorld(reason);
 			return;
@@ -542,6 +562,12 @@ public final class SessionManager {
 	/** Returns true if vanilla disconnect handling should be skipped. */
 	public static boolean onDisconnected(Session s, Component reason) {
 		if (s.closed) return true;
+		if (s == active && s.lanWorld != null && Minecraft.getInstance().isRunning()) {
+			// The server may kick only the guest (including when the owner stops sharing).
+			// Do not let the guest's normal disconnect screen shut down the integrated server.
+			Session host = LanWorld.host();
+			if (host != null) switchTo(host);
+		}
 		markClosed(s, reason);
 		SessionAlerts.disconnected(s, reason);
 		if (s == active) return false;
@@ -563,6 +589,17 @@ public final class SessionManager {
 			leaving.ctx.clearWorld();
 			leaving.deferred.clear();
 			leaving.pendingScreen = null;
+		}
+		// Save and Quit (even from the guest's screen) owns the entire local world. Never
+		// park its in-memory owner or its loopback connections across different saves.
+		if (mc.getSingleplayerServer() != null) {
+			for (Session s : SESSIONS) {
+				if (!s.closed && (LanWorld.isHost(s) || s.lanWorld != null)) {
+					markClosed(s, L10n.c("twinly.disconnect.left"));
+					if (s.connection != null) s.connection.disconnect(s.disconnectReason);
+					cleanup(s);
+				}
+			}
 		}
 		if (leaving != null && !TwinlyConfig.get().keepSessions) closeAll(L10n.c("twinly.disconnect.generic"));
 		for (Session s : SESSIONS) {
@@ -619,7 +656,7 @@ public final class SessionManager {
 
 	public static void remove(Session s) {
 		if (!s.closed) closeSession(s, L10n.c("twinly.disconnect.user"));
-		if (s != active) drop(s);
+		if (s != active && s.closed) drop(s);
 	}
 
 	public static void onBackgroundScreen(@Nullable Screen screen) {

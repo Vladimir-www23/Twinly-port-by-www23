@@ -17,12 +17,13 @@ public final class TwinlyConfig {
 	public boolean hud = true;
 	public Set<String> sessionTooltip = SessionInfoField.defaults(true);
 	public Set<String> sessionDetails = SessionInfoField.defaults(false);
+	/** Small line in Sessions only; independent of hover, expanded fields and the in-game HUD. */
+	public Set<String> sessionPins = SessionInfoField.defaultPins();
 	public boolean notifications = true;
 	public boolean notifyMentions = true;
 	public boolean notifyJoin = false;
 	public boolean notifyLeave = true;
 	public boolean notifyDeaths = true;
-	public boolean notifyPacks = true;
 	public boolean notifySubserver = true;
 	/** ALT, CTRL, SHIFT or OFF. */
 	public String switchModifier = "ALT";
@@ -34,10 +35,14 @@ public final class TwinlyConfig {
 	public boolean keepSessions = true;
 	public boolean hudHints = true;
 	public boolean hudHorizontal;
+	// Preserve the 1.1.0 JSON keys so the new display table inherits these selections verbatim.
 	public boolean hudCpu;
 	public boolean hudChunks;
 	public boolean hudHealth;
 	public boolean hudFood;
+	public boolean hudChunkMemory;
+	public boolean hudAllocations;
+	public boolean hudPackets;
 	private int[] hudPingThresholdsMs = PingThresholds.defaults();
 	public HudAlignment hudAlignment = HudAlignment.JUSTIFIED;
 	public Theme.Palette palette = Theme.Palette.BLUE;
@@ -79,6 +84,7 @@ public final class TwinlyConfig {
 		}
 		if (instance.sessionTooltip == null) instance.sessionTooltip = SessionInfoField.defaults(true);
 		if (instance.sessionDetails == null) instance.sessionDetails = SessionInfoField.defaults(false);
+		if (instance.sessionPins == null) instance.sessionPins = SessionInfoField.defaultPins();
 		if (instance.hudScalePercent >= 0) {
 			instance.hudScalePercent = Math.clamp(instance.hudScalePercent, 0, 400);
 			instance.hudScale = null;

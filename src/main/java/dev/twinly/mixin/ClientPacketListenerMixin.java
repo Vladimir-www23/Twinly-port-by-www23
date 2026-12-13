@@ -1,6 +1,9 @@
 package dev.twinly.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import dev.twinly.compat.ModCompat;
+import java.util.UUID;
+import net.minecraft.client.server.IntegratedServer;
 import dev.twinly.session.ChunkDeferral;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionManager;
@@ -39,6 +42,15 @@ public abstract class ClientPacketListenerMixin {
 			ModCompat.onLoginPacket((ClientPacketListener) (Object) this, packet);
 		}
 		ChunkDeferral.onNewWorld();
+	}
+
+	/** Vanilla records the player who must survive Stop sharing and be saved as host.
+	 * A second network login in this same process must not overwrite that UUID. */
+	@WrapWithCondition(method = "handleLogin", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/server/IntegratedServer;setUUID(Ljava/util/UUID;)V"))
+	private boolean twinly$keepLocalOwner(IntegratedServer server, UUID id) {
+		Session s = SessionManager.byConnection(((ClientPacketListener) (Object) this).getConnection());
+		return s == null || !s.managed;
 	}
 
 	@Inject(method = "handleLogin", at = @At("TAIL"))

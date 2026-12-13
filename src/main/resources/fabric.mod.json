@@ -2,8 +2,8 @@
 	"schemaVersion": 1,
 	"id": "twinly",
 	"version": "${version}",
-	"name": "Twinly: port by www23",
-	"description": "Порт Twinly на 26.3 Fabric от www23",
+	"name": "twinly by www23",
+	"description": "Модифицированный порт Twinly на 26.3 Fabric от www23",
 	"authors": ["www23"],
 	"contact": {
 		"sources": "https://github.com/Vladimir-www23/Twinly-port-by-www23",

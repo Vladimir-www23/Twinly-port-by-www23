@@ -150,14 +150,16 @@ public final class Hud {
 		boolean stacked = layout.stacked();
 		boolean numbered = layout.alignment() == HudAlignment.JUSTIFIED;
 		float center = left + w / 2f;
-		float row = top + h / 2f;
-		float nameY = stacked ? top + h - 17 : row;
-		float infoY = stacked ? top + h - 7 : row;
+		HudMetrics.Lines metrics = HudMetrics.lines(session, index);
+		int primaryHeight = metrics.secondary().isEmpty() ? h : h - HudMetrics.SECOND_LINE;
+		float row = top + primaryHeight / 2f;
+		float nameY = stacked ? top + primaryHeight - 17 : row;
+		float infoY = stacked ? top + primaryHeight - 7 : row;
 
 		// Keep the nickname and the ping centred independently, not as one variable-width group.
 		String pingText = online ? Gfx.pingLabel(ping) : "";
 		float pingWidth = online ? Gfx.width(pingText, Gfx.R, 7) + Gfx.SIGNAL_WIDTH + 3 : 11;
-		String extras = HudMetrics.text(session, index);
+		String extras = metrics.primary();
 		float available = w - (stacked ? 12 : 78) - pingWidth;
 		if (!extras.isEmpty()) extras = Gfx.ellipsize(extras, Gfx.R, 7, available - 6);
 		float extraWidth = extras.isEmpty() ? 0 : Gfx.width(extras, Gfx.R, 7) + 6;
@@ -173,6 +175,14 @@ public final class Hud {
 		if (!extras.isEmpty()) {
 			float extraX = right || stacked ? infoX + pingWidth + 6 : infoX;
 			Gfx.textMid(g, extras, Gfx.R, 7, extraX, infoY, Theme.TEXT_DIM);
+		}
+
+		if (!metrics.secondary().isEmpty()) {
+			String extraRow = Gfx.ellipsize(metrics.secondary(), Gfx.R, 7, w - 14);
+			float extraY = top + h - 7;
+			if (stacked) Gfx.textCenter(g, extraRow, Gfx.R, 7, center, extraY, Theme.TEXT_DIM);
+			else if (right) Gfx.textMid(g, extraRow, Gfx.R, 7, left + 7, extraY, Theme.TEXT_DIM);
+			else Gfx.textRight(g, extraRow, Gfx.R, 7, left + w - 7, extraY, Theme.TEXT_DIM);
 		}
 
 		float maxName = stacked ? w - (numbered ? 16 : 54) : w - infoWidth - 42 - (mark ? 7 : 0);

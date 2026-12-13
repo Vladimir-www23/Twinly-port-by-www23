@@ -1,7 +1,8 @@
 package dev.twinly.ui;
 
-import dev.twinly.TwinlyClient;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.twinly.L10n;
+import dev.twinly.TwinlyClient;
 import dev.twinly.account.AccountStore;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionManager;
@@ -9,20 +10,20 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.StringUtil;
 import org.jspecify.annotations.Nullable;
-import com.mojang.blaze3d.platform.InputConstants;
 
 public final class HubScreen extends TwinlyScreen {
-	private static final String BRAND = "Twinly: port by www23";
-	private static final String DISPLAY_VERSION = "1.1 26.26.3";
+	private static final String BRAND = "twinly by www23";
 
 	public enum Tab {
 		SESSIONS("twinly.tab.sessions", Icon.PLAY),
 		ACCOUNTS("twinly.tab.accounts", Icon.ACCOUNT),
-		SETTINGS("twinly.tab.settings", Icon.GEAR);
+		SETTINGS("twinly.tab.settings", Icon.GEAR),
+		DIAGNOSTICS("twinly.tab.diagnostics", HubDiagnosticsTab.ICON);
 
 		final String key;
 		final int icon;
@@ -40,9 +41,11 @@ public final class HubScreen extends TwinlyScreen {
 	static final int ROW = 24;
 	static final int LINE = 0x0CFFFFFF;
 
+	final SessionInventory inventory = new SessionInventory();
 	private final HubSessionsTab sessionsTab = new HubSessionsTab(this);
 	private final HubAccountsTab accountsTab = new HubAccountsTab(this);
 	private final HubSettingsTab settingsTab = new HubSettingsTab(this);
+	private final HubDiagnosticsTab diagnosticsTab = new HubDiagnosticsTab(this);
 
 	private Tab tab;
 	private @Nullable HubModal modal;
@@ -79,6 +82,7 @@ public final class HubScreen extends TwinlyScreen {
 	}
 
 	void setTab(Tab t) {
+		inventory.finish();
 		this.tab = t;
 		accountsTab.resetConfirm();
 	}
@@ -125,15 +129,21 @@ public final class HubScreen extends TwinlyScreen {
 	}
 
 	int action(GuiGraphicsExtractor g, int right, int top, String label, int icon, Style style, Runnable run) {
+		return action(g, right, top, label, icon, style, null, run);
+	}
+
+	int action(GuiGraphicsExtractor g, int right, int top, String label, int icon, Style style,
+			@Nullable String disabledHint, Runnable run) {
 		int w = buttonWidth(label, icon);
-		if (right - w >= headerLeft) {
-			button(g, right - w, top, w, 18, label, icon, style, true, run);
-		} else if (icon != 0 && right - 18 >= headerLeft) {
+		boolean compact = right - w < headerLeft;
+		if (compact) {
+			if (icon == 0 || right - 18 < headerLeft) return right;
 			w = 18;
-			button(g, right - w, top, w, 18, "", icon, style, true, run);
-			if (!hasModal() && hovered(right - w, top, w, 18)) tooltip(label);
-		} else {
-			return right;
+		}
+		button(g, right - w, top, w, 18, compact ? "" : label, icon, style, disabledHint == null, run);
+		if (!hasModal() && hovered(right - w, top, w, 18)) {
+			if (disabledHint != null) tooltip(disabledHint);
+			else if (compact) tooltip(label);
 		}
 		return right - w - 6;
 	}
@@ -152,6 +162,7 @@ public final class HubScreen extends TwinlyScreen {
 
 	@Override
 	protected void draw(GuiGraphicsExtractor g, float delta) {
+		inventory.beginFrame();
 		int pw = Math.min(640, uiW - 16);
 		int ph = Math.min(400, uiH - 16);
 		int px = (uiW - pw) / 2;
@@ -176,8 +187,10 @@ public final class HubScreen extends TwinlyScreen {
 			case SESSIONS -> sessionsTab.draw(g, cx, cy, cw, ch, actionsRight, top);
 			case ACCOUNTS -> accountsTab.draw(g, cx, cy, cw, ch, actionsRight, top);
 			case SETTINGS -> settingsTab.draw(g, cx, cy, cw, ch);
+			case DIAGNOSTICS -> diagnosticsTab.draw(g, cx, cy, cw, ch);
 		}
 
+		inventory.drawCursor(this, g);
 		HubModal m = modal;
 		if (m != null) {
 			HubModal under = m.isOverlay() ? m.back() : null;
@@ -222,7 +235,7 @@ public final class HubScreen extends TwinlyScreen {
 		g.pose().scale(scale);
 		Gfx.textMid(g, BRAND, Gfx.S, 8, 0, 0, Theme.TEXT);
 		g.pose().popMatrix();
-		Gfx.textMid(g, DISPLAY_VERSION, Gfx.R, 7, brandX, py + 26, Theme.TEXT_DIM);
+		Gfx.textMid(g, TwinlyClient.version(), Gfx.R, 7, brandX, py + 26, Theme.TEXT_DIM);
 		int live = SessionManager.liveCount();
 		int saved = AccountStore.all().size();
 		int y = py + 42;
@@ -265,8 +278,16 @@ public final class HubScreen extends TwinlyScreen {
 	}
 
 	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (tab == Tab.SESSIONS && modal == null && inventory.click(this, event)) return true;
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (tab == Tab.SESSIONS && modal == null && inventory.key(this, event)) return true;
 		int key = event.key();
+		if (modal instanceof KeybindModal keys && keys.capture(event)) return true;
 		if (focused == null && modal != null && key == InputConstants.KEY_ESCAPE) {
 			closeModal();
 			return true;
@@ -275,6 +296,7 @@ public final class HubScreen extends TwinlyScreen {
 			int slot = key >= InputConstants.KEY_1 && key <= InputConstants.KEY_9 ? key - InputConstants.KEY_1
 				: key >= InputConstants.KEY_NUMPAD1 && key <= InputConstants.KEY_NUMPAD9 ? key - InputConstants.KEY_NUMPAD1 : -1;
 			if (slot >= 0) {
+				inventory.finish();
 				if (SessionManager.switchToSlot(slot)) this.minecraft.gui.setScreen(null);
 				return true;
 			}
@@ -288,6 +310,7 @@ public final class HubScreen extends TwinlyScreen {
 
 	@Override
 	public void removed() {
+		inventory.finish();
 		if (modal != null) modal.closed();
 		super.removed();
 	}

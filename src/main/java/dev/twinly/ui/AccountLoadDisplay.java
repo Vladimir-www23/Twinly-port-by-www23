@@ -1,29 +1,11 @@
 package dev.twinly.ui;
 
 import dev.twinly.L10n;
-import dev.twinly.session.Session;
 import dev.twinly.session.SessionLoad.Sample;
 import java.util.Locale;
-import net.minecraft.client.Minecraft;
 
 final class AccountLoadDisplay {
 	private AccountLoadDisplay() {}
-
-	static String summary(Session session, Minecraft client) {
-		Sample sample = session.loadMetrics();
-		return L10n.t("twinly.accounts.computer_short", cpu(sample), mebibytes(sample.chunkBytes()));
-	}
-
-	static String detail(Session session, Minecraft client) {
-		Sample sample = session.loadMetrics();
-		return L10n.t("twinly.accounts.computer_cpu", cpu(sample)) + "\n"
-			+ L10n.t("twinly.accounts.computer_heap", mebibytes(sample.chunkBytes()), rate(sample.allocatedBytesPerSecond())) + "\n"
-			+ L10n.t("twinly.accounts.computer_net", rate(sample.receivedBytesPerSecond()), rate(sample.sentBytesPerSecond())) + "\n"
-			+ L10n.t("twinly.accounts.load_detail", decimal(session.tickMicros() / 1000.0, 2),
-				session.isActive() ? client.getFps() : "—", session.packetsPerSecond(), session.deferredChunks(),
-				decimal(sample.bufferedBlockBytes() / 1048576.0, 2))
-			+ (session.level() == null ? "" : "\n" + L10n.t("twinly.info.chunks") + ": " + session.level().getChunkSource().getLoadedChunksCount());
-	}
 
 	static String cpu(Sample sample) {
 		double cpu = sample.cpuPercent();

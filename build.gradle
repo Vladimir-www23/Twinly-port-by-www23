@@ -92,7 +92,8 @@ java {
 // programs use ordinary assertions (no JUnit dependency or game directory).
 def twinlyChecks = [
     checkHudLayout: 'dev.twinly.ui.HudLayoutTest',
-    checkSessionInfo: 'dev.twinly.ui.SessionInfoCheck'
+    checkSessionInfo: 'dev.twinly.ui.SessionInfoCheck',
+    checkSwitchDiagnostics: 'dev.twinly.diagnostics.SwitchDiagnosticsCheck'
 ]
 
 twinlyChecks.each { taskName, entry ->
@@ -107,6 +108,7 @@ twinlyChecks.each { taskName, entry ->
 
 // Standalone checks above are entry points, not JUnit suites.
 tasks.named('test') {
-    exclude 'dev/twinly/ui/HudLayoutTest.class', 'dev/twinly/ui/SessionInfoCheck.class'
+    exclude 'dev/twinly/ui/HudLayoutTest*.class', 'dev/twinly/ui/SessionInfoCheck.class',
+            'dev/twinly/diagnostics/SwitchDiagnosticsCheck.class'
 }
 

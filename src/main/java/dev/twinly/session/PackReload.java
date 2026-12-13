@@ -1,9 +1,9 @@
 package dev.twinly.session;
 
-import dev.twinly.L10n;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
+import dev.twinly.diagnostics.SwitchDiagnostics;
 import dev.twinly.mixin.MinecraftAccessor;
 import dev.twinly.mixin.SimpleReloadInstanceAccessor;
-import dev.twinly.ui.Notifications;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
@@ -47,12 +47,6 @@ public final class PackReload {
 		return current != null;
 	}
 
-	/** 0..1 */
-	public static float progress() {
-		ReloadInstance r = current;
-		return r == null ? 1f : r.getActualProgress();
-	}
-
 	/** DownloadedPackSource has the server packs ready and wants them loaded. */
 	public static CompletableFuture<Void> serverPacksChanged(Minecraft mc) {
 		if (current != null) {
@@ -71,6 +65,7 @@ public final class PackReload {
 	}
 
 	private static void start(Minecraft mc) {
+		SwitchDiagnostics.mark(Kind.QUIET_RELOAD_BEGIN);
 		mc.getResourcePackRepository().reload();
 		List<PackResources> packs = mc.getResourcePackRepository().openAllSelected();
 		((MinecraftAccessor) mc).twinly$reloadStateTracker().startReload(ResourceLoadStateTracker.ReloadReason.MANUAL, packs);
@@ -79,7 +74,6 @@ public final class PackReload {
 		current = r;
 		prepared = r instanceof SimpleReloadInstance<?> s ? ((SimpleReloadInstanceAccessor) s).twinly$allPreparations() : null;
 		applied = false;
-		Notifications.progress(Notifications.Event.PACKS, L10n.t("twinly.notify.server_pack"), PackReload::progress);
 	}
 
 	/** Main thread, every frame right after the queued tasks ran. */
@@ -90,6 +84,7 @@ public final class PackReload {
 		if (!applied && !r.isDone() && (p == null || p.isDone())) {
 			// Apply steps are queued on the main thread now: run them all before the next frame.
 			applied = true;
+			SwitchDiagnostics.mark(Kind.QUIET_RELOAD_APPLY);
 			long end = Util.getMillis() + FREEZE_CAP_MS;
 			mc.managedBlock(() -> r.isDone() || Util.getMillis() > end);
 		}
@@ -102,8 +97,8 @@ public final class PackReload {
 		try {
 			r.checkExceptions();
 		} catch (Throwable t) {
+			SwitchDiagnostics.mark(Kind.QUIET_RELOAD_FAILURE);
 			again = false;
-			Notifications.progressDone(false);
 			// As vanilla: drop the selected packs and reload with the loading screen.
 			if (mc.getResourcePackRepository().getSelectedIds().size() > 1) mc.clearResourcePacksOnError(t, null, null);
 			else Util.throwAsRuntime(t);
@@ -113,13 +108,13 @@ public final class PackReload {
 		mc.levelExtractor.allChanged();
 		((MinecraftAccessor) mc).twinly$reloadStateTracker().finishReload();
 		mc.getDownloadedPackSource().onReloadSuccess();
+		SwitchDiagnostics.mark(Kind.QUIET_RELOAD_SUCCESS);
 		if (mc.gui.screen() != null) mc.gui.screen().init(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
 		if (again) {
 			again = false;
 			start(mc);
 			return;
 		}
-		Notifications.progressDone(true);
 		startQueued(mc);
 	}
 

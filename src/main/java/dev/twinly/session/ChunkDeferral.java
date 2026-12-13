@@ -1,5 +1,7 @@
 package dev.twinly.session;
 
+import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
 import dev.twinly.TwinlyClient;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.ArrayDeque;
@@ -56,17 +58,20 @@ public final class ChunkDeferral {
 			}
 		}
 		chunks.getAndMoveToFirst(center.pack());
+		SwitchDiagnostics.mark(Kind.CHUNK_PRIORITY, chunks.size());
 	}
 
 	public static void replayFrame(Minecraft mc) {
 		Session session = SessionManager.active();
 		ClientPacketListener listener = mc.getConnection();
 		if (session == null || session.closed || listener == null || session.deferred.chunks.isEmpty()) return;
+		long replayStart = SwitchDiagnostics.startTimer();
 		SessionLoad.begin(session);
 		try {
 			session.deferred.drain(listener);
 		} finally {
 			SessionLoad.end();
+			SwitchDiagnostics.finishTimer(Kind.CHUNK_REPLAY, replayStart);
 		}
 	}
 
@@ -131,11 +136,13 @@ public final class ChunkDeferral {
 		long key = ChunkPos.pack(p.x(), p.z());
 		if (!SessionManager.inBackground()) {
 			s.deferred.chunks.remove(key);
+			SwitchDiagnostics.mark(Kind.CHUNK_FOREGROUND);
 			return false;
 		}
 		var list = new ArrayDeque<Packet<ClientGamePacketListener>>(2);
 		list.add(p);
 		s.deferred.chunks.putAndMoveToLast(key, list);
+		SwitchDiagnostics.mark(Kind.CHUNK_DEFERRED, s.deferred.chunks.size());
 		return true;
 	}
 

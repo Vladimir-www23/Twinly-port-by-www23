@@ -78,10 +78,6 @@ public class TwinlyClient implements ClientModInitializer {
 			if (screen instanceof PauseScreen pause && pause.showsPauseMenu()) {
 				Screens.getWidgets(screen).add(BrandIcon.button(6, 6, L10n.c("twinly.menu.pause_btn"),
 					() -> mc.gui.setScreen(new HubScreen(screen))));
-				if (SessionManager.active() != null && !mc.isLocalServer()) {
-					Screens.getWidgets(screen).add(Button.builder(L10n.c("twinly.btn.park"), b -> SessionManager.parkActive())
-						.bounds(6, 34, 110, 20).build());
-				}
 			} else if (screen instanceof JoinMultiplayerScreen || screen instanceof TitleScreen) {
 				int x = screen instanceof JoinMultiplayerScreen ? 6 : w - 30;
 				Button button = BrandIcon.button(x, 6, menuLabel(), () -> mc.gui.setScreen(new HubScreen(screen)));
@@ -112,6 +108,14 @@ public class TwinlyClient implements ClientModInitializer {
 
 	public static KeyMapping hubKey() {
 		return hubKey;
+	}
+
+	public static KeyMapping nextKey() {
+		return nextKey;
+	}
+
+	public static KeyMapping prevKey() {
+		return prevKey;
 	}
 
 	private static boolean dataDirChecked;

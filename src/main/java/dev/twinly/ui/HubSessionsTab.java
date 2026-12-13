@@ -1,6 +1,7 @@
 package dev.twinly.ui;
 
 import dev.twinly.L10n;
+import dev.twinly.session.LanWorld;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionConnector;
 import dev.twinly.session.SessionManager;
@@ -8,9 +9,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.jspecify.annotations.Nullable;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.ARGB;
+import org.jspecify.annotations.Nullable;
 
 final class HubSessionsTab {
 	private final HubScreen hub;
@@ -28,6 +29,12 @@ final class HubSessionsTab {
 		if (hub.canAdd()) {
 			r = hub.action(g, r, top, L10n.t("twinly.btn.connect"), Icon.ADD, TwinlyScreen.Style.PRIMARY, () -> hub.openModal(new HubConnectModal(hub, null)));
 			r = hub.action(g, r, top, L10n.t("twinly.btn.profiles"), Icon.BOOKMARK, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(new HubProfilesModal(hub)));
+		} else {
+			LanWorld world = LanWorld.current();
+			r = hub.action(g, r, top, L10n.t("twinly.lan.connect"), Icon.ADD, TwinlyScreen.Style.PRIMARY,
+				world == null ? L10n.t("twinly.lan.open") : null, () -> {
+					if (world != null && world.equals(LanWorld.current())) hub.openModal(new HubConnectModal(hub, null, world));
+				});
 		}
 		if (list.stream().anyMatch(Session::isPlayable)) {
 			r = hub.action(g, r, top, L10n.t("twinly.btn.broadcast"), Icon.SEND, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(new HubChatModals.Broadcast(hub)));
@@ -57,10 +64,13 @@ final class HubSessionsTab {
 		Gfx.rect(g, cx, ly, cw, 1f / Gfx.scale(), HubScreen.LINE);
 		int listH = footerY - 10 - ly;
 		int contentHeight = list.size() * HubScreen.ROW;
+		SessionInfoView.Pins pins = new SessionInfoView.Pins(cw);
 		SessionInfoView compact = new SessionInfoView(cw, false, false);
 		SessionInfoView complete = new SessionInfoView(cw, false, true);
 		for (Session s : list) {
-			if (expanded.contains(s.id) && s.isPlayable()) {
+			if (!s.isPlayable()) continue;
+			contentHeight += pins.height();
+			if (expanded.contains(s.id)) {
 				contentHeight += HubScreen.ROW + (full.contains(s.id) ? complete : compact).height();
 			}
 		}
@@ -71,10 +81,12 @@ final class HubSessionsTab {
 		for (int i = 0; i < list.size(); i++) {
 			Session s = list.get(i);
 			int number = s.closed ? -1 : ++slot;
-			if (y + HubScreen.ROW >= ly && y <= ly + listH) {
-				drawRow(g, s, number, cx, y, cw, wide, nameX, serverX, pingR);
+			int rowHeight = HubScreen.ROW + (s.isPlayable() ? pins.height() : 0);
+			if (y + rowHeight >= ly && y <= ly + listH) {
+				drawRow(g, s, number, cx, y, cw, wide, nameX, serverX, pingR, rowHeight);
+				if (rowHeight > HubScreen.ROW) pins.draw(hub, g, s, cx, y + HubScreen.ROW);
 			}
-			y += HubScreen.ROW;
+			y += rowHeight;
 			if (expanded.contains(s.id) && s.isPlayable()) {
 				boolean all = full.contains(s.id);
 				SessionInfoView view = all ? complete : compact;
@@ -100,7 +112,7 @@ final class HubSessionsTab {
 		if (pointed != null) SessionInfoView.tooltip(hub, g, pointed);
 	}
 
-	private void drawRow(GuiGraphicsExtractor g, Session s, int number, int x, int y, int w, boolean wide, float nameX, float serverX, float pingR) {
+	private void drawRow(GuiGraphicsExtractor g, Session s, int number, int x, int y, int w, boolean wide, float nameX, float serverX, float pingR, int rowHeight) {
 		boolean active = s.isActive();
 		Session.Status st = s.status();
 		boolean online = st == Session.Status.ONLINE;
@@ -108,12 +120,12 @@ final class HubSessionsTab {
 		boolean hover = !hub.hasModal() && hub.hovered(x, y, w, HubScreen.ROW);
 		float t = hub.anim.to(s, hover);
 		if (active) {
-			Gfx.round(g, x, y + 1, w, HubScreen.ROW - 2, 4, Theme.ACCENT_SOFT);
-			Gfx.round(g, x, y + 7, 2, HubScreen.ROW - 14, 1, Theme.ACCENT_HI);
+			Gfx.round(g, x, y + 1, w, rowHeight - 2, 4, Theme.ACCENT_SOFT);
+			Gfx.round(g, x, y + 7, 2, rowHeight - 14, 1, Theme.ACCENT_HI);
 		} else if (t > 0.01f) {
-			Gfx.round(g, x, y + 1, w, HubScreen.ROW - 2, 4, ARGB.multiplyAlpha(0x0DFFFFFF, t));
+			Gfx.round(g, x, y + 1, w, rowHeight - 2, 4, ARGB.multiplyAlpha(0x0DFFFFFF, t));
 		}
-		Gfx.rect(g, x + 4, y + HubScreen.ROW, w - 8, 1f / Gfx.scale(), 0x08FFFFFF);
+		Gfx.rect(g, x + 4, y + rowHeight, w - 8, 1f / Gfx.scale(), 0x08FFFFFF);
 		Runnable play = () -> {
 			if (SessionManager.switchTo(s)) hub.mc().gui.setScreen(null);
 		};
@@ -154,15 +166,18 @@ final class HubSessionsTab {
 				right -= 18;
 			}
 		} else if (hover) {
-			String why = L10n.t(active ? "twinly.tip.leave_server" : online ? "twinly.tip.disconnect" : "twinly.tip.cancel_join");
-			hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.SIGN_OUT, Theme.TEXT_DIM, Theme.DANGER, why,
-				() -> SessionManager.closeSession(s, L10n.c("twinly.disconnect.user")));
-			right -= 20;
+			if (active || !LanWorld.isHost(s)) {
+				String why = L10n.t(active && LanWorld.isHost(s) ? "twinly.lan.save_quit" :
+					active ? "twinly.tip.leave_server" : online ? "twinly.tip.disconnect" : "twinly.tip.cancel_join");
+				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.SIGN_OUT, Theme.TEXT_DIM, Theme.DANGER, why,
+					() -> SessionManager.closeSession(s, L10n.c("twinly.disconnect.user")));
+				right -= 20;
+			}
 			if (online || active) {
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.COMMENT, Theme.TEXT_DIM, Theme.TEXT, L10n.t("twinly.tip.chat"), chat);
 				right -= 18;
 			}
-			if (active) {
+			if (active && hub.canAdd()) {
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.HOME, Theme.TEXT_DIM, Theme.ACCENT_HI,
 					L10n.t("twinly.tip.park"), SessionManager::parkActive);
 				right -= 18;

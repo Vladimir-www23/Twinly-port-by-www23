@@ -35,3 +35,6 @@ accessible field net/minecraft/network/protocol/game/ClientboundSectionBlocksUpd
 
 # Server resource packs: pack status goes to the account on screen
 accessible field net/minecraft/client/resources/server/DownloadedPackSource packFeedback Lnet/minecraft/client/resources/server/PackLoadFeedback;
+
+# Never route a background container action through another session.
+accessible field net/minecraft/client/multiplayer/MultiPlayerGameMode connection Lnet/minecraft/client/multiplayer/ClientPacketListener;

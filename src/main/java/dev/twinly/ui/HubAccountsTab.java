@@ -164,16 +164,11 @@ final class HubAccountsTab {
 			if (!child) {
 				// A long nickname must not push the server address completely out of view.
 				String name = Gfx.ellipsize(a.name, Gfx.S, 8, nameMax * 0.48f);
-				Gfx.textMid(g, name, Gfx.S, 8, tx, mid - 5, Theme.TEXT);
+				Gfx.textMid(g, name, Gfx.S, 8, tx, mid, Theme.TEXT);
 				serverX += Gfx.width(name, Gfx.S, 8) + 5;
 			}
 			String address = Gfx.ellipsize(session.serverAddress(), Gfx.S, 7, tx + nameMax - serverX);
-			Gfx.textMid(g, address, Gfx.S, 7, serverX, mid - 5, child ? Theme.TEXT : Theme.ACCENT_HI);
-			String stats = AccountLoadDisplay.summary(session, hub.mc());
-			Gfx.textMid(g, Gfx.ellipsize(stats, Gfx.R, 7, nameMax), Gfx.R, 7, tx, mid + 5, Theme.TEXT_DIM);
-			if (hover && hub.hovered(x, y, Math.max(1, Math.round(tx + nameMax) - x), HubScreen.ROW)) {
-				hub.tooltip(a.name + " · " + session.serverAddress() + "\n" + AccountLoadDisplay.detail(session, hub.mc()));
-			}
+			Gfx.textMid(g, address, Gfx.S, 7, serverX, mid, child ? Theme.TEXT : Theme.ACCENT_HI);
 		}
 		if (!child && wide && typeX < right - 20) {
 			Gfx.circle(g, typeX + 2, mid, 2, a.isOffline() ? Theme.WARN : Theme.INFO);

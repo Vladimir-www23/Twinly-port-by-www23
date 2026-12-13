@@ -5,7 +5,6 @@ import dev.twinly.L10n;
 import dev.twinly.session.Session;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.DoubleSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.ARGB;
@@ -31,7 +30,7 @@ public final class Notifications {
 
 	/** Events the player can turn off one by one in the settings. */
 	public enum Event {
-		MENTION(Kind.INFO), JOIN(Kind.OK), LEAVE(Kind.DANGER), DEATH(Kind.DANGER), PACKS(Kind.INFO);
+		MENTION(Kind.INFO), JOIN(Kind.OK), LEAVE(Kind.DANGER), DEATH(Kind.DANGER);
 
 		final Kind kind;
 
@@ -47,7 +46,6 @@ public final class Notifications {
 				case JOIN -> c.notifyJoin;
 				case LEAVE -> c.notifyLeave;
 				case DEATH -> c.notifyDeaths;
-				case PACKS -> c.notifyPacks;
 			};
 		}
 	}
@@ -58,14 +56,6 @@ public final class Notifications {
 	private static final long LIFE_MS = 5000;
 	private static @Nullable Session bannerSession;
 	private static long bannerAt;
-
-	/** The one toast with a progress bar: stays while its task runs, then fades like the others. */
-	private static @Nullable String taskTitle;
-	private static @Nullable DoubleSupplier taskProgress;
-	private static float taskShown;
-	private static long taskAt, taskDoneAt;
-	private static boolean taskOk;
-	private static final long TASK_DONE_MS = 1600;
 
 	private Notifications() {}
 
@@ -108,23 +98,6 @@ public final class Notifications {
 		while (NOTES.size() > 4) NOTES.remove(NOTES.size() - 1);
 	}
 
-	/** Shows (or replaces) the progress toast; client thread. */
-	public static void progress(Event event, String title, DoubleSupplier progress) {
-		if (!event.enabled()) return;
-		if (taskTitle == null || taskDoneAt != 0) taskAt = System.currentTimeMillis();
-		taskTitle = title;
-		taskProgress = progress;
-		taskShown = 0;
-		taskDoneAt = 0;
-	}
-
-	/** Ends the progress toast: it shows the result for a moment and fades out. */
-	public static void progressDone(boolean ok) {
-		if (taskTitle == null || taskDoneAt != 0) return;
-		taskDoneAt = System.currentTimeMillis();
-		taskOk = ok;
-	}
-
 	public static void switched(Session s) {
 		bannerSession = s;
 		bannerAt = System.currentTimeMillis();
@@ -135,7 +108,6 @@ public final class Notifications {
 		NOTES.removeIf(n -> now - n.at > LIFE_MS);
 		int w = 196;
 		float y = screenH - 8;
-		y = renderTask(g, screenW, y, w, now);
 		for (Note n : NOTES) {
 			float age = now - n.at;
 			float in = Anim.easeOutCubic(age / 240f);
@@ -164,41 +136,6 @@ public final class Notifications {
 			Gfx.round(g, x + 8, y + h - 2.5f, (w - 16) * life, 1, 0.5f, ARGB.multiplyAlpha(n.kind.color(), a * 0.5f));
 			y -= 5;
 		}
-	}
-
-	private static float renderTask(GuiGraphicsExtractor g, int screenW, float y, int w, long now) {
-		String title = taskTitle;
-		DoubleSupplier progress = taskProgress;
-		if (title == null || progress == null) return y;
-		if (taskDoneAt != 0 && now - taskDoneAt > TASK_DONE_MS) {
-			taskTitle = null;
-			taskProgress = null;
-			return y;
-		}
-		float target = taskDoneAt != 0 ? (taskOk ? 1f : taskShown) : (float) Math.max(0, Math.min(1, progress.getAsDouble()));
-		// Reload progress comes in steps; ease towards it like the vanilla loading bar.
-		taskShown += (target - taskShown) * Math.min(1f, 0.25f);
-		float in = Anim.easeOutCubic((now - taskAt) / 240f);
-		float out = taskDoneAt != 0 && now - taskDoneAt > TASK_DONE_MS - 350 ? 1 - (now - taskDoneAt - (TASK_DONE_MS - 350)) / 350f : 1f;
-		float a = Math.max(0, Math.min(in, out));
-		Kind kind = taskDoneAt == 0 ? Kind.INFO : taskOk ? Kind.OK : Kind.DANGER;
-		String text = taskDoneAt == 0 ? L10n.t("twinly.notify.loading_pct", Math.round(taskShown * 100))
-			: L10n.t(taskOk ? "twinly.notify.done" : "twinly.notify.load_failed");
-		int h = 31;
-		y -= h;
-		int gs = Gfx.scale();
-		float x = screenW - 8 - w + Math.round((1 - in) * 20 * gs) / (float) gs;
-		Gfx.shadow(g, x, y, w, h, 7, 8, a);
-		Gfx.panel(g, x, y, w, h, 7, ARGB.multiplyAlpha(Theme.PANEL, a), ARGB.multiplyAlpha(0x1CFFFFFF, a));
-		float iy = y + 15;
-		Gfx.round(g, x + 8, iy - 8, 16, 16, 4, ARGB.multiplyAlpha(kind.color(), a * 0.16f));
-		Gfx.icon(g, kind.icon, 10, x + 16, iy, ARGB.multiplyAlpha(kind.color(), a));
-		float tx = x + 31;
-		Gfx.textMid(g, Gfx.ellipsize(title, Gfx.S, 8, w - 40), Gfx.S, 8, tx, y + 10.5f, ARGB.multiplyAlpha(Theme.TEXT, a));
-		Gfx.textMid(g, text, Gfx.R, 7, tx, y + 21.5f, ARGB.multiplyAlpha(Theme.TEXT_DIM, a));
-		Gfx.round(g, x + 8, y + h - 2.5f, w - 16, 1, 0.5f, ARGB.multiplyAlpha(0x14FFFFFF, a));
-		Gfx.round(g, x + 8, y + h - 2.5f, (w - 16) * taskShown, 1, 0.5f, ARGB.multiplyAlpha(kind.color(), a * 0.8f));
-		return y - 5;
 	}
 
 	public static void renderBanner(GuiGraphicsExtractor g, int screenW) {

@@ -38,6 +38,18 @@ public final class SessionConnector {
 	public static String connect(Account account, ServerData server) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.isLocalServer()) return L10n.t("twinly.error.multiplayer_only");
+		return start(account, server, null);
+	}
+
+	/** Join only the actual published LAN endpoint; never start a server or disconnect the host. */
+	public static @Nullable String connectLocal(Account account, LanWorld world) {
+		if (!world.equals(LanWorld.current())) return L10n.t("twinly.lan.open");
+		ServerData server = world.server();
+		if (!world.accepts(account)) return L10n.t("twinly.error.already_online", account.name, server.ip);
+		return start(account, server, world);
+	}
+
+	private static @Nullable String start(Account account, ServerData server, @Nullable LanWorld world) {
 		String address = server.ip.strip();
 		if (!ServerAddress.isValidAddress(address)) return L10n.t("twinly.error.server_not_found", address);
 		if (SessionManager.sessionOf(account, SessionEndpoint.of(address)) != null) {
@@ -47,6 +59,7 @@ public final class SessionConnector {
 		User placeholder = new User(account.name, account.uuid, "0", Optional.empty(), Optional.empty());
 		ServerData data = serverCopy(server, address);
 		Session session = SessionManager.create(account, placeholder, ProfileKeyPairManager.EMPTY_KEY_MANAGER, data, true);
+		session.lanWorld = world;
 		session.statusMessage = L10n.c("twinly.connect.preparing");
 
 		Thread thread = new Thread(() -> run(session, account, data), "Twinly connector #" + session.id);
@@ -137,21 +150,34 @@ public final class SessionConnector {
 			session.ctx.keys = creds.keys();
 
 			session.statusMessage = L10n.c("twinly.connect.resolving");
-			ServerAddress address = ServerAddress.parseString(server.ip);
-			Optional<InetSocketAddress> resolved = ServerNameResolver.DEFAULT.resolveAddress(address).map(ResolvedServerAddress::asInetSocketAddress);
-			if (resolved.isEmpty()) throw new IllegalStateException(L10n.t("twinly.error.server_not_found", server.ip));
-			InetSocketAddress inet = resolved.get();
+			LanWorld world = session.lanWorld;
+			InetSocketAddress inet;
+			if (world != null) {
+				// Authentication may have refreshed the profile or outlived the world. Re-check on
+				// the client thread before opening TCP. No SRV lookup or external fallback for LAN.
+				if (!mc.submit(() -> !session.closed && world.equals(LanWorld.current())
+						&& world.acceptsIdentity(creds.user().getName(), creds.user().getProfileId())).join()) {
+					throw new IllegalStateException(L10n.t("twinly.lan.expired"));
+				}
+				inet = new InetSocketAddress("127.0.0.1", world.port());
+			} else {
+				ServerAddress address = ServerAddress.parseString(server.ip);
+				Optional<InetSocketAddress> resolved = ServerNameResolver.DEFAULT.resolveAddress(address).map(ResolvedServerAddress::asInetSocketAddress);
+				if (resolved.isEmpty()) throw new IllegalStateException(L10n.t("twinly.error.server_not_found", server.ip));
+				inet = resolved.get();
+			}
 
 			session.statusMessage = L10n.c("twinly.connect.connecting");
 			Connection connection = new Connection(PacketFlow.CLIENTBOUND);
 			Connection.connect(inet, EventLoopGroupHolder.remote(mc.options.useNativeTransport()), connection).syncUninterruptibly();
-			if (session.closed) {
+			if (session.closed || (world != null && !mc.submit(() -> world.equals(LanWorld.current())).join())) {
 				connection.disconnect(L10n.c("twinly.disconnect.cancelled"));
+				if (!session.closed) mc.execute(() -> SessionManager.onConnectFailed(session, L10n.t("twinly.lan.expired")));
 				return;
 			}
 			session.connection = connection;
 			connection.initiateServerboundPlayConnection(
-				inet.getHostName(),
+				world == null ? inet.getHostName() : "127.0.0.1",
 				inet.getPort(),
 				LoginProtocols.SERVERBOUND,
 				LoginProtocols.CLIENTBOUND,

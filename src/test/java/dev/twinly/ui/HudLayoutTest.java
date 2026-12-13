@@ -2,6 +2,7 @@ package dev.twinly.ui;
 
 import com.google.gson.Gson;
 import dev.twinly.PingThresholds;
+import dev.twinly.SessionInfoField;
 import dev.twinly.TwinlyConfig;
 import dev.twinly.TwinlyConfig.HudAlignment;
 import java.util.Arrays;
@@ -28,20 +29,53 @@ public final class HudLayoutTest {
 		for (int[] invalid : new int[][] {{-1, 2, 3, 4}, {1, 1, 2, 3}, {10, 4, 8, 9}, {1, 2, 3, 100_000}}) {
 			check(!PingThresholds.valid(invalid), "invalid range " + Arrays.toString(invalid));
 		}
+		// The new HUD column binds directly to the 1.1.0 keys, even for mixed true/false data.
+		Gson gson = new Gson();
+		TwinlyConfig old = gson.fromJson("{\"hudCpu\":true,\"hudChunks\":false,\"hudHealth\":true,\"hudFood\":false}", TwinlyConfig.class);
+		check(HudMetrics.option(SessionInfoField.CPU).selected.test(old), "old CPU setting");
+		check(!HudMetrics.option(SessionInfoField.CHUNKS).selected.test(old), "old chunks setting");
+		check(HudMetrics.option(SessionInfoField.HEALTH).selected.test(old), "old health setting");
+		check(!HudMetrics.option(SessionInfoField.HUNGER).selected.test(old), "old hunger setting");
+		check(!old.hudAllocations && !old.hudChunkMemory && !old.hudPackets, "new fields opt-in");
+		for (SessionInfoField field : SessionInfoField.values()) {
+			var option = HudMetrics.option(field);
+			boolean supported = switch (field) {
+				case CPU, CHUNKS, HEALTH, HUNGER, ALLOCATIONS, CHUNK_MEMORY, PACKETS -> true;
+				default -> false;
+			};
+			check((option != null) == supported, "HUD whitelist: " + field);
+			if (option != null) {
+				boolean start = option.selected.test(old);
+				option.set.accept(old, !start);
+				TwinlyConfig saved = gson.fromJson(gson.toJson(old), TwinlyConfig.class);
+				check(option.selected.test(saved) == !start, "HUD persisted: " + field);
+				check(saved.sessionPins.equals(SessionInfoField.defaultPins()), "HUD must not pin " + field);
+				check(saved.sessionTooltip.equals(SessionInfoField.defaults(true)), "HUD independent of hover");
+				check(saved.sessionDetails.equals(SessionInfoField.defaults(false)), "HUD independent of details");
+			}
+		}
 		int checks = 0;
 		for (HudAlignment alignment : HudAlignment.values()) {
 			c.hudAlignment = alignment;
-			for (int flags = 0; flags < 64; flags++) {
+			for (int flags = 0; flags < 512; flags++) {
 				c.hudCpu = (flags & 1) != 0;
 				c.hudChunks = (flags & 2) != 0;
 				c.hudHealth = (flags & 4) != 0;
 				c.hudFood = (flags & 8) != 0;
 				c.hudHorizontal = (flags & 16) != 0;
 				c.hudHints = (flags & 32) != 0;
+				c.hudChunkMemory = (flags & 64) != 0;
+				c.hudAllocations = (flags & 128) != 0;
+				c.hudPackets = (flags & 256) != 0;
 				for (int live : new int[] {0, 1, 2, 3, 5, 7, 8, 9, 10, 20}) {
 					check(HudLayout.of(c, live, true).equals(HudLayout.of(c, 2, false)), "fixed, realistic preview");
 					var layout = HudLayout.of(c, live, false);
 					check(layout.slots() == Math.min(live, 9), "hotkey limit");
+					check(layout.cellWidth() >= HudMetrics.width(c, false) + (layout.stacked() ? 75 : 150), "primary extras fit");
+					if (HudMetrics.width(c, true) > 0) {
+						check(layout.cellWidth() >= HudMetrics.width(c, true) + 16, "secondary extras fit");
+						check(layout.cellHeight() >= 16 + HudMetrics.SECOND_LINE, "secondary baseline fits");
+					}
 					if (live >= 2) check((layout.columns() >= 2) == c.hudHorizontal, "horizontal panel keeps two columns");
 					check(layout.stacked() == (alignment == HudAlignment.CENTER || alignment == HudAlignment.JUSTIFIED),
 						"name above ping");

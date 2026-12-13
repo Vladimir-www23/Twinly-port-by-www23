@@ -1,5 +1,7 @@
 package dev.twinly.mixin;
 
+import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
 import dev.twinly.session.SessionManager;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,6 +15,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = LevelExtractor.class, priority = 1100)
 public abstract class LevelExtractorMixin {
+	@Inject(method = "allChanged", at = @At("HEAD"))
+	private void twinly$invalidate(CallbackInfo ci) {
+		SwitchDiagnostics.mark(Kind.RENDER_INVALIDATE);
+	}
+
 	@Inject(method = {
 		"blockChanged", "setBlocksDirty", "setSectionDirtyWithNeighbors", "setSectionRangeDirty",
 		"setBlockDirty(Lnet/minecraft/core/BlockPos;Z)V",

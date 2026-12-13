@@ -1,5 +1,7 @@
 package dev.twinly.mixin;
 
+import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -96,8 +98,24 @@ public abstract class MinecraftMixin {
 	 */
 	@Inject(method = "reloadResourcePacks(ZLnet/minecraft/client/GameLoadCookie;)Ljava/util/concurrent/CompletableFuture;", at = @At("HEAD"), cancellable = true)
 	private void twinly$reloadResourcePacks(CallbackInfoReturnable<CompletableFuture<Void>> cir, @Local(argsOnly = true) boolean recovery) {
+		SwitchDiagnostics.mark(Kind.VANILLA_RELOAD_REQUEST);
 		if (!isRunning()) cir.setReturnValue(CompletableFuture.completedFuture(null));
 		else if (!recovery && PackReload.busy()) cir.setReturnValue(PackReload.queueVanilla());
+	}
+
+	@Inject(method = "runTick", at = @At("HEAD"))
+	private void twinly$frameStart(boolean advance, CallbackInfo ci) {
+		if (!SwitchDiagnostics.frame() || level == null) return;
+		try {
+			if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium")) {
+				SwitchDiagnostics.mark(Kind.VISIBILITY_UNAVAILABLE);
+			} else {
+				int visible = ((Minecraft) (Object) this).levelExtractor.countRenderedSections();
+				SwitchDiagnostics.mark(Kind.VISIBLE_SECTIONS, visible);
+			}
+		} catch (RuntimeException | LinkageError unsupported) {
+			SwitchDiagnostics.mark(Kind.VISIBILITY_UNAVAILABLE);
+		}
 	}
 
 	@Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;runAllTasks()V", shift = At.Shift.AFTER))

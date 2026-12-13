@@ -1,15 +1,13 @@
 package dev.twinly.ui;
 
-import dev.twinly.TwinlyConfig;
 import dev.twinly.L10n;
 import dev.twinly.SessionInfoField;
+import dev.twinly.TwinlyConfig;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.util.ARGB;
 import org.jspecify.annotations.Nullable;
 
@@ -57,19 +55,15 @@ final class HubSettingsTab {
 
 		s.buttons(L10n.t("twinly.settings.hud_ranges"), null, new String[] {L10n.t("twinly.btn.edit")},
 			new Runnable[] {() -> hub.openModal(new PingSettingsModal(hub))});
-		s.section(L10n.t("twinly.settings.hud_extras"));
-		s.check("hudCpu", L10n.t("twinly.settings.hud_cpu"), true, c.hudCpu, v -> c.hudCpu = v);
-		s.check("hudChunks", L10n.t("twinly.settings.hud_chunks"), true, c.hudChunks, v -> c.hudChunks = v);
-		s.check("hudHealth", L10n.t("twinly.settings.hud_health"), true, c.hudHealth, v -> c.hudHealth = v);
-		s.check("hudFood", L10n.t("twinly.settings.hud_food"), true, c.hudFood, v -> c.hudFood = v);
 
 		s.section(L10n.t("twinly.settings.switching"));
 		String[] modLabels = {"Alt", "Ctrl", "Shift", L10n.t("twinly.settings.off")};
 		int mi = Arrays.asList(MODIFIERS).indexOf(c.switchModifier);
 		s.segmented(L10n.t("twinly.settings.modifier"), modLabels, Math.max(0, mi), i -> c.switchModifier = MODIFIERS[i]);
-		s.buttons(L10n.t("twinly.settings.keybinds"), L10n.t("twinly.settings.menu_key", hub.hubKey()),
+		String keyHint = L10n.t("twinly.settings.menu_key", hub.hubKey());
+		s.buttons(L10n.t("twinly.settings.keybinds"), Gfx.ellipsize(keyHint, Gfx.R, 7, Math.max(48, cw - 166)),
 			new String[] {L10n.t("twinly.btn.configure")},
-			new Runnable[] {() -> hub.mc().gui.setScreen(new KeyBindsScreen(hub, hub.mc().options))});
+			new Runnable[] {() -> hub.openModal(new KeybindModal(hub))});
 
 		s.section(L10n.t("twinly.info.settings"));
 		s.sessionFields(c);
@@ -81,7 +75,6 @@ final class HubSettingsTab {
 		s.check("notifyJoin", L10n.t("twinly.settings.notify_join"), on, c.notifyJoin, v -> c.notifyJoin = v);
 		s.check("notifyLeave", L10n.t("twinly.settings.notify_leave"), on, c.notifyLeave, v -> c.notifyLeave = v);
 		s.check("notifyDeaths", L10n.t("twinly.settings.notify_deaths"), on, c.notifyDeaths, v -> c.notifyDeaths = v);
-		s.check("notifyPacks", L10n.t("twinly.settings.notify_packs"), on, c.notifyPacks, v -> c.notifyPacks = v);
 		s.check("notifySubserver", L10n.t("twinly.settings.notify_subserver"), on, c.notifySubserver, v -> c.notifySubserver = v);
 
 		lastHeight = s.y - start + 6;
@@ -150,30 +143,51 @@ final class HubSettingsTab {
 		}
 
 		void sessionFields(TwinlyConfig config) {
-			int detailsX = x + w - 32, hoverX = detailsX - 64;
-			Gfx.textCenter(g, L10n.t("twinly.info.hover"), Gfx.S, 7, hoverX, y + 7, Theme.TEXT_DIM);
-			Gfx.textCenter(g, L10n.t("twinly.info.disclosure"), Gfx.S, 7, detailsX, y + 7, Theme.TEXT_DIM);
-			y += 15;
+			int col = Math.clamp((w - 86) / 3, 53, 92);
+			int labels = w - 3 * col, first = x + labels + col / 2;
+			String hover = L10n.t("twinly.info.hover"), details = L10n.t("twinly.info.disclosure");
+			String panel = L10n.t("twinly.settings.hud");
+			infoHeader(hover, first, col);
+			infoHeader(details, first + col, col);
+			infoHeader(panel, first + 2 * col, col);
+			y += 24;
 			for (SessionInfoField field : SessionInfoField.values()) {
-				Gfx.textMid(g, Gfx.ellipsize(L10n.t(field.key), Gfx.R, 8, hoverX - x - 30),
-					Gfx.R, 8, x, y + 9, Theme.TEXT);
-				infoCheck(field, "tip:", config.sessionTooltip, hoverX);
-				infoCheck(field, "detail:", config.sessionDetails, detailsX);
+				String key = field.name();
+				String title = L10n.t(field.key);
+				Gfx.textMid(g, Gfx.ellipsize(title, Gfx.R, 8, labels - 3), Gfx.R, 8, x, y + 9, Theme.TEXT);
+				infoCheck(field, "tip:", hover, config.sessionTooltip.contains(key), first, col,
+					enabled -> { if (enabled) config.sessionTooltip.add(key); else config.sessionTooltip.remove(key); });
+				infoCheck(field, "detail:", details, config.sessionDetails.contains(key), first + col, col,
+					enabled -> { if (enabled) config.sessionDetails.add(key); else config.sessionDetails.remove(key); });
+				HudMetrics.Option option = HudMetrics.option(field);
+				int hudX = first + 2 * col;
+				if (option != null) {
+					infoCheck(field, "hud:", panel, option.selected.test(config), hudX, col, v -> option.set.accept(config, v));
+				} else {
+					Gfx.textCenter(g, "—", Gfx.R, 7, hudX, y + 9, Theme.TEXT_MUTED);
+				}
 				y += 18;
 				Gfx.rect(g, x, y, w, 1f / Gfx.scale(), 0x08FFFFFF);
 			}
 		}
 
-		void infoCheck(SessionInfoField field, String id, Set<String> fields, int mid) {
-			boolean on = fields.contains(field.name());
-			if (!hub.hasModal() && hub.hovered(mid - 31, y, 62, 18)) {
-				Gfx.round(g, mid - 30, y, 60, 18, 4, Theme.ACCENT_SOFT);
-				hub.tooltip(L10n.t(field.key) + " · " + L10n.t(id.equals("tip:") ? "twinly.info.hover" : "twinly.info.disclosure"));
+		void infoHeader(String title, int mid, int width) {
+			var lines = Gfx.wrap(title, Gfx.S, 7, width - 3, 2);
+			for (int i = 0; i < lines.size(); i++) {
+				float top = y + 12 - (lines.size() - 1) * 4.5f;
+				Gfx.textCenter(g, lines.get(i), Gfx.S, 7, mid, top + 9 * i, Theme.TEXT_DIM);
+			}
+		}
+
+		void infoCheck(SessionInfoField field, String id, String title, boolean on, int mid, int width, Consumer<Boolean> set) {
+			int left = mid - width / 2;
+			if (!hub.hasModal() && hub.hovered(left, y, width, 18)) {
+				Gfx.round(g, left + 1, y, width - 2, 18, 4, Theme.ACCENT_SOFT);
+				hub.tooltip(L10n.t(field.key) + " · " + title);
 			}
 			hub.checkbox(g, id + field.name(), mid - 5, y + 4, on);
-			hub.hit(mid - 31, y, 62, 18, () -> {
-				if (on) fields.remove(field.name());
-				else fields.add(field.name());
+			hub.hit(left, y, width, 18, () -> {
+				set.accept(!on);
 				TwinlyConfig.save();
 			});
 		}

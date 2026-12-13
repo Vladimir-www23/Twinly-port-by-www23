@@ -1,5 +1,7 @@
 package dev.twinly.mixin;
 
+import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionManager;
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
@@ -14,10 +16,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientConfigurationPacketListenerImpl.class)
 public abstract class ClientConfigurationPacketListenerImplMixin {
+	@Inject(method = "handleRegistryData", at = @At("TAIL"))
+	private void twinly$registryHandled(CallbackInfo ci) {
+		SwitchDiagnostics.mark(Kind.REGISTRY_PACKET);
+	}
+
 	@Inject(method = "handleConfigurationFinished", at = @At("TAIL"))
 	private void twinly$configurationFinished(ClientboundFinishConfigurationPacket packet, CallbackInfo ci) {
 		Connection connection = ((ClientCommonPacketListenerImpl) (Object) this).connection;
 		SessionManager.onConfigurationFinished(connection);
+		SwitchDiagnostics.mark(Kind.CONFIGURATION_FINISHED);
 	}
 
 	/** Vanilla also drops the server resource packs here, which would hit the active session. */
