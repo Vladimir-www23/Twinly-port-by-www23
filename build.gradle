@@ -1,0 +1,112 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+repositories {
+	mavenCentral()
+	// Only for compatibility runs (see "compat" below); never part of the mod jar.
+	exclusiveContent {
+		forRepository { maven { url = "https://api.modrinth.com/maven" } }
+		filter { includeGroup "maven.modrinth" }
+	}
+}
+
+// ./gradlew runClient -Pcompat : the dev client with the mods players actually pair Twinly with,
+// plus a startup mixin audit (every target class is loaded and transformed up front), so a clash
+// fails at launch instead of on the first server that sends the wrong packet.
+def compat = project.hasProperty("compat")
+
+loom {
+	accessWidenerPath = file("src/main/resources/twinly.accesswidener")
+
+	mods {
+		"twinly" {
+			sourceSet sourceSets.main
+		}
+	}
+
+	runs {
+		// Local test server (offline mode) for multi-session testing: ./gradlew runServer
+		server {
+			runDir "run-server"
+		}
+		client {
+			runDir "run"
+			programArgs "--username", "TwinlyDev"
+			if (compat) vmArg "-Dtwinly.mixinAudit=true"
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	if (compat) {
+		runtimeOnly "maven.modrinth:sodium:mc26.3-0.9.4-fabric"
+		runtimeOnly "maven.modrinth:iris:1.12.3+26.3-fabric"
+		runtimeOnly "maven.modrinth:simple-voice-chat:fabric-2.6.27+26.3"
+		runtimeOnly "maven.modrinth:plasmo-voice:fabric-26.3-2.2.0"
+		// Drop Xaero's Minimap and World Map jars into run/mods/ to test their integration.
+		// ViaFabricPlus can't run from its Modrinth artifact in dev (its Lenni0451/Via libraries aren't
+		// published with it); test it with the release jar in a real launcher instead.
+	}
+
+	// Microsoft account authentication (device code flow). Bundled into the mod jar.
+	implementation(include("net.raphimc:MinecraftAuth:${project.minecraftauth_version}")) {
+		exclude group: 'com.google.code.gson'
+	}
+	implementation(include("net.lenni0451.commons:httpclient:${project.lenni_commons_version}"))
+	implementation(include("net.lenni0451.commons:gson:${project.lenni_commons_version}")) {
+		exclude group: 'com.google.code.gson'
+	}
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+jar {
+	from("LICENSE") {
+		rename { "${it}_twinly" }
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = 'UTF-8'
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+// Fabric/Minecraft classes are available on the test runtime classpath. These
+// programs use ordinary assertions (no JUnit dependency or game directory).
+def twinlyChecks = [
+    checkHudLayout: 'dev.twinly.ui.HudLayoutTest',
+    checkSessionInfo: 'dev.twinly.ui.SessionInfoCheck'
+]
+
+twinlyChecks.each { taskName, entry ->
+    def checkTask = tasks.register(taskName, JavaExec) {
+        group = 'verification'
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entry
+        dependsOn tasks.named('testClasses')
+    }
+    tasks.named('check') { dependsOn checkTask }
+}
+
+// Standalone checks above are entry points, not JUnit suites.
+tasks.named('test') {
+    exclude 'dev/twinly/ui/HudLayoutTest.class', 'dev/twinly/ui/SessionInfoCheck.class'
+}
+

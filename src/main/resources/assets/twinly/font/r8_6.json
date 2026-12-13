@@ -1,0 +1,10 @@
+{
+ "providers": [
+  {
+   "type": "ttf",
+   "file": "twinly:inter_regular.ttf",
+   "size": 8,
+   "oversample": 6
+  }
+ ]
+}

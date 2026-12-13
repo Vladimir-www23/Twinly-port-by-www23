@@ -1,0 +1,10 @@
+{
+ "providers": [
+  {
+   "type": "ttf",
+   "file": "twinly:inter_semibold.ttf",
+   "size": 10,
+   "oversample": 2
+  }
+ ]
+}

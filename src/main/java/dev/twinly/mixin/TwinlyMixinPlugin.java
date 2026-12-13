@@ -1,0 +1,46 @@
+package dev.twinly.mixin;
+
+import java.util.List;
+import java.util.Set;
+import net.fabricmc.loader.api.FabricLoader;
+import org.objectweb.asm.tree.ClassNode;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+
+/** Applies optional mod-compatibility mixins only when the target mod is installed. */
+public final class TwinlyMixinPlugin implements IMixinConfigPlugin {
+	private static final String COMPAT_PREFIX = "dev.twinly.mixin.compat.";
+
+	@Override
+	public void onLoad(String mixinPackage) {}
+
+	@Override
+	public String getRefMapperConfig() {
+		return null;
+	}
+
+	@Override
+	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		if (!mixinClassName.startsWith(COMPAT_PREFIX)) return true;
+		String name = mixinClassName.substring(COMPAT_PREFIX.length());
+		FabricLoader loader = FabricLoader.getInstance();
+		if (name.startsWith("SimpleVoice")) return loader.isModLoaded("voicechat");
+		if (name.startsWith("XaeroMinimap")) return loader.isModLoaded("xaerominimap") || loader.isModLoaded("xaerobetterpvp");
+		if (name.startsWith("XaeroWorldMap")) return loader.isModLoaded("xaeroworldmap");
+		return true;
+	}
+
+	@Override
+	public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
+
+	@Override
+	public List<String> getMixins() {
+		return null;
+	}
+
+	@Override
+	public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+
+	@Override
+	public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+}

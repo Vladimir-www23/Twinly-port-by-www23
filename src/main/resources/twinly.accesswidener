@@ -1,0 +1,37 @@
+accessWidener v2 official
+
+# Minecraft: per-session context swap
+accessible field net/minecraft/client/Minecraft user Lnet/minecraft/client/User;
+mutable field net/minecraft/client/Minecraft user Lnet/minecraft/client/User;
+accessible field net/minecraft/client/Minecraft profileKeyPairManager Lnet/minecraft/client/multiplayer/ProfileKeyPairManager;
+mutable field net/minecraft/client/Minecraft profileKeyPairManager Lnet/minecraft/client/multiplayer/ProfileKeyPairManager;
+accessible field net/minecraft/client/Camera entity Lnet/minecraft/world/entity/Entity;
+accessible field net/minecraft/client/Minecraft proxy Ljava/net/Proxy;
+accessible method net/minecraft/client/Minecraft updateLevelInEngines (Lnet/minecraft/client/multiplayer/ClientLevel;)V
+accessible field net/minecraft/client/gui/Gui screen Lnet/minecraft/client/gui/screens/Screen;
+
+# Gui: per-session chat, tab list, boss bars
+accessible field net/minecraft/client/gui/Hud chat Lnet/minecraft/client/gui/components/ChatComponent;
+mutable field net/minecraft/client/gui/Hud chat Lnet/minecraft/client/gui/components/ChatComponent;
+accessible field net/minecraft/client/gui/Hud tabList Lnet/minecraft/client/gui/components/PlayerTabOverlay;
+mutable field net/minecraft/client/gui/Hud tabList Lnet/minecraft/client/gui/components/PlayerTabOverlay;
+accessible field net/minecraft/client/gui/Hud bossOverlay Lnet/minecraft/client/gui/components/BossHealthOverlay;
+mutable field net/minecraft/client/gui/Hud bossOverlay Lnet/minecraft/client/gui/components/BossHealthOverlay;
+
+# Packet listeners: map listener -> connection -> session
+accessible field net/minecraft/client/multiplayer/ClientCommonPacketListenerImpl connection Lnet/minecraft/network/Connection;
+accessible field net/minecraft/client/multiplayer/ClientHandshakePacketListenerImpl connection Lnet/minecraft/network/Connection;
+accessible field net/minecraft/client/multiplayer/ClientPacketListener serverChunkRadius I
+
+# Options: the server render distance is global; keep it per session
+accessible field net/minecraft/client/Options serverRenderDistance I
+
+# Mode detection: tab list header/footer
+accessible field net/minecraft/client/gui/components/PlayerTabOverlay header Lnet/minecraft/network/chat/Component;
+accessible field net/minecraft/client/gui/components/PlayerTabOverlay footer Lnet/minecraft/network/chat/Component;
+
+# Chunk deferral: which chunk a section update belongs to
+accessible field net/minecraft/network/protocol/game/ClientboundSectionBlocksUpdatePacket sectionPos Lnet/minecraft/core/SectionPos;
+
+# Server resource packs: pack status goes to the account on screen
+accessible field net/minecraft/client/resources/server/DownloadedPackSource packFeedback Lnet/minecraft/client/resources/server/PackLoadFeedback;

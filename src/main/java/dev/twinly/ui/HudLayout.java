@@ -1,0 +1,70 @@
+package dev.twinly.ui;
+
+import dev.twinly.TwinlyConfig;
+import dev.twinly.TwinlyConfig.HudAlignment;
+
+/** Shared geometry for the HUD and the position editor, in unscaled widget units. */
+record HudLayout(int count, int columns, int cellWidth, int cellHeight, int gap,
+		int width, int entriesHeight, int height, HudAlignment alignment) {
+	static final int LIMIT = 9;
+	static final int HEADER = 19;
+
+	static HudLayout of(TwinlyConfig config, int live, boolean preview) {
+		int count = preview ? 2 : live;
+		int slots = Math.min(count, LIMIT);
+		boolean horizontal = config.hudHorizontal;
+		HudAlignment alignment = config.hudAlignment;
+		boolean stacked = alignment == HudAlignment.CENTER || alignment == HudAlignment.JUSTIFIED;
+		// Reserve stable slots; changing values must not make the panel jump or change scale.
+		int extras = (config.hudCpu ? 54 : 0) + (config.hudChunks ? 55 : 0)
+			+ (config.hudHealth ? 34 : 0) + (config.hudFood ? 35 : 0);
+		int cellWidth = stacked
+			? Math.max(horizontal ? 116 : 140, 75 + extras)
+			: 150 + extras;
+		int cellHeight = stacked ? (alignment == HudAlignment.JUSTIFIED ? 34 : 25) : horizontal ? 20 : 16;
+		int gap = horizontal ? 4 : 0;
+		// Wrap crowded horizontal panels instead of shrinking nine cards into a single unreadable strip.
+		int columns = horizontal ? Math.max(1, Math.min(slots, Math.max(2, 640 / (cellWidth + gap)))) : 1;
+		int rows = (slots + columns - 1) / columns;
+		int width = Math.max(140, columns * (cellWidth + gap) + gap);
+		int entries = rows * (cellHeight + gap) + gap;
+		int height = HEADER + entries + (count > LIMIT ? 11 : 0) + (hints(config) ? 13 : 0) + 3;
+		return new HudLayout(count, columns, cellWidth, cellHeight, gap, width, entries, height, alignment);
+	}
+
+	static boolean hints(TwinlyConfig config) {
+		return config.hudHints && !"OFF".equals(config.switchModifier);
+	}
+
+	int slots() {
+		return Math.min(count, LIMIT);
+	}
+
+	boolean stacked() {
+		return alignment == HudAlignment.CENTER || alignment == HudAlignment.JUSTIFIED;
+	}
+
+	int rowY(int index) {
+		return HEADER + gap + (index / columns) * (cellHeight + gap);
+	}
+
+	int rowColumns(int index) {
+		return Math.min(columns, slots() - (index / columns) * columns);
+	}
+
+	int widthAt(int index) {
+		return alignment == HudAlignment.JUSTIFIED
+			? (width - gap) / rowColumns(index) - gap : cellWidth;
+	}
+
+	int columnX(int index) {
+		int cols = rowColumns(index);
+		int span = widthAt(index) + gap;
+		int offset = switch (alignment) {
+			case LEFT, JUSTIFIED -> gap;
+			case RIGHT -> width - cols * span;
+			case CENTER -> (width - cols * span + gap) / 2;
+		};
+		return offset + index % columns * span;
+	}
+}

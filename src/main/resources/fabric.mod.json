@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "twinly",
+	"version": "${version}",
+	"name": "Twinly: port by www23",
+	"description": "Порт Twinly на 26.3 Fabric от www23",
+	"authors": ["www23"],
+	"contact": {
+		"sources": "https://github.com/Vladimir-www23/Twinly-port-by-www23",
+		"issues": "https://github.com/Vladimir-www23/Twinly-port-by-www23/issues"
+	},
+	"license": "MIT",
+	"icon": "assets/twinly/icon_lime.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["dev.twinly.TwinlyClient"]
+	},
+	"mixins": ["twinly.mixins.json"],
+	"accessWidener": "twinly.accesswidener",
+	"depends": {
+		"fabricloader": ">=0.19.5",
+		"minecraft": "26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

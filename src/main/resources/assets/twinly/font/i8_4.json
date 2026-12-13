@@ -1,0 +1,10 @@
+{
+ "providers": [
+  {
+   "type": "ttf",
+   "file": "twinly:codicon.ttf",
+   "size": 8,
+   "oversample": 4
+  }
+ ]
+}

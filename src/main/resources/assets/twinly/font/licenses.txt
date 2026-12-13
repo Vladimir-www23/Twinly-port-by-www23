@@ -1,0 +1,10 @@
+Fonts bundled with Twinly
+
+inter_regular.ttf, inter_semibold.ttf
+  Inter, Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter).
+  Static instances (wght 400 / 600) of Inter-VariableFont.ttf.
+  Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+
+codicon.ttf
+  Codicons, Copyright (c) Microsoft Corporation (https://github.com/microsoft/vscode-codicons).
+  Icons licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).

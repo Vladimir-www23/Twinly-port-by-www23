@@ -1,0 +1,57 @@
+# gradle
+
+.gradle/
+build/
+out/
+classes/
+
+# eclipse
+
+*.launch
+
+# idea
+
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# vscode
+
+.settings/
+.vscode/
+bin/
+.classpath
+.project
+
+# macos
+
+*.DS_Store
+
+# fabric
+
+run/
+
+# java
+
+hs_err_*.log
+replay_*.log
+*.hprof
+*.jfr
+
+# local
+run-server/
+
+# Never commit a local game profile, account store, development logs or keys.
+/twinly/
+/mods/
+/config/
+/saves/
+/logs/
+/crash-reports/
+/screenshots/
+*.log
+*.hprof
+*.key
+accounts.json
+
