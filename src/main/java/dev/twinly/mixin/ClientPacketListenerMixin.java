@@ -2,6 +2,9 @@ package dev.twinly.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import dev.twinly.compat.ModCompat;
+import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
+import dev.twinly.session.SessionDiagnostics;
 import java.util.UUID;
 import net.minecraft.client.server.IntegratedServer;
 import dev.twinly.session.ChunkDeferral;
@@ -81,6 +84,10 @@ public abstract class ClientPacketListenerMixin {
 
 	@Inject(method = "handleRespawn", at = @At("HEAD"))
 	private void twinly$respawnNewWorld(ClientboundRespawnPacket packet, CallbackInfo ci) {
+		if (SwitchDiagnostics.enabled() && Minecraft.getInstance().isSameThread()) {
+			Session s = SessionManager.byConnection(((ClientPacketListener) (Object) this).getConnection());
+			if (s != null && !s.closed) SwitchDiagnostics.trigger(Kind.RESPAWN_BEGIN, SessionDiagnostics.owner(s));
+		}
 		ChunkDeferral.onNewWorld();
 	}
 

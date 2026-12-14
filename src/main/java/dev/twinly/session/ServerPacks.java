@@ -105,6 +105,7 @@ public final class ServerPacks {
 		// Vanilla ignores anything but a SHA-1 too.
 		Pack pack = new Pack(url, hash != null && SHA1.matcher(hash).matches() ? hash : null, required);
 		Session s = SessionManager.byConnection(connection);
+		SwitchDiagnostics.mark(Kind.PACK_PUSH, required ? 1 : 0, SessionDiagnostics.owner(s));
 		if (s == null) {
 			PENDING.computeIfAbsent(connection, c -> new LinkedHashMap<>()).put(id, pack);
 			// Vanilla join in configuration: vanilla handles it, Twinly only remembers.
@@ -129,6 +130,7 @@ public final class ServerPacks {
 	/** Client thread, before vanilla handles a pop. Returns true if vanilla must not see it. */
 	public static boolean onPop(Connection connection, @Nullable UUID id) {
 		Session s = SessionManager.byConnection(connection);
+		SwitchDiagnostics.mark(Kind.PACK_POP, id == null ? 1 : 0, SessionDiagnostics.owner(s));
 		if (s == null) {
 			Map<UUID, Pack> pending = PENDING.get(connection);
 			if (pending != null) {
@@ -184,7 +186,7 @@ public final class ServerPacks {
 		boolean keep = wanted.isEmpty()
 			? APPLIED.isEmpty() || Objects.equals(appliedServer, target.serverAddress())
 			: List.copyOf(APPLIED.entrySet()).equals(List.copyOf(wanted.entrySet()));
-		SwitchDiagnostics.mark(keep ? Kind.PACK_STACK_KEPT : Kind.PACK_STACK_CHANGED);
+		SwitchDiagnostics.mark(keep ? Kind.PACK_STACK_KEPT : Kind.PACK_STACK_CHANGED, wanted.size(), target.id);
 		if (!keep) {
 			// The reload this causes runs without the loading screen (PackReload).
 			PackReload.allowQuiet();

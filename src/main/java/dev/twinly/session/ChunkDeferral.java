@@ -137,13 +137,13 @@ public final class ChunkDeferral {
 		long key = ChunkPos.pack(p.x(), p.z());
 		if (!SessionManager.inBackground()) {
 			s.deferred.chunks.remove(key);
-			SwitchDiagnostics.mark(Kind.CHUNK_FOREGROUND);
+			SwitchDiagnostics.mark(Kind.CHUNK_FOREGROUND, 0, s.id);
 			return false;
 		}
 		var list = new ArrayDeque<Packet<ClientGamePacketListener>>(2);
 		list.add(p);
 		s.deferred.chunks.putAndMoveToLast(key, list);
-		SwitchDiagnostics.mark(Kind.CHUNK_DEFERRED, s.deferred.chunks.size());
+		SwitchDiagnostics.mark(Kind.CHUNK_DEFERRED, s.deferred.chunks.size(), -s.id);
 		return true;
 	}
 

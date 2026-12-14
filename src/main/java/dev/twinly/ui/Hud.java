@@ -24,12 +24,33 @@ public final class Hud {
 
 	private Hud() {}
 
+	// Render-thread counters only. Sampling is handled by the diagnostics recorder, not per frame here.
+	private static int renderCalls;
+	private static int lastRenderState;
+
+	public static int renderCalls() { return renderCalls; }
+
+	/**
+	 * Last accounts widget result: 0 not called, 1 disabled, 2 hidden HUD, 3 full debug overlay,
+	 * 4 Twinly screen, 5 fewer than two sessions, 6 submitted, 7 drawing did not complete.
+	 */
+	public static int lastRenderState() { return lastRenderState; }
+
 	public static void render(GuiGraphicsExtractor g, DeltaTracker delta) {
+		renderCalls++;
 		Minecraft mc = Minecraft.getInstance();
 		ANIM.frame();
-		boolean hidden = mc.gui.hud.isHidden() || mc.getDebugOverlay().showDebugScreen();
+		boolean hidden = mc.gui.hud.isHidden();
+		// Pinned debug entries (for example FPS) make showDebugScreen() true even with F3 closed.
+		boolean debugOpen = mc.debugEntries.isOverlayVisible();
 		boolean overScreen = mc.gui.screen() instanceof TwinlyScreen;
-		if (!hidden && TwinlyConfig.get().hud && SessionManager.liveCount() > 1 && !overScreen) {
+		if (!TwinlyConfig.get().hud) lastRenderState = 1;
+		else if (hidden) lastRenderState = 2;
+		else if (debugOpen) lastRenderState = 3;
+		else if (overScreen) lastRenderState = 4;
+		else if (SessionManager.liveCount() < 2) lastRenderState = 5;
+		else {
+			lastRenderState = 7;
 			float hs = Gfx.hudScale(false);
 			int previous = Gfx.beginWidget(g, hs);
 			try {
@@ -38,12 +59,13 @@ public final class Hud {
 			} finally {
 				Gfx.endWidget(g, previous);
 			}
+			lastRenderState = 6;
 		}
 		float scale = Gfx.notificationScale();
 		Gfx.begin(g, scale);
 		try {
 			int width = Gfx.uiWidth(scale);
-			if (!hidden && !overScreen) Notifications.render(g, width, Gfx.uiHeight(scale));
+			if (!hidden && !mc.getDebugOverlay().showDebugScreen() && !overScreen) Notifications.render(g, width, Gfx.uiHeight(scale));
 			Notifications.renderBanner(g, width);
 		} finally {
 			Gfx.end(g);

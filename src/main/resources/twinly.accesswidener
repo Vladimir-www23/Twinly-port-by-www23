@@ -44,3 +44,9 @@ accessible field net/minecraft/client/multiplayer/MultiPlayerGameMode connection
 
 # Keep vanilla metrics and fallback glyphs when rasterizing Inter at fractional zoom.
 accessible field net/minecraft/client/gui/Font provider Lnet/minecraft/client/gui/Font$Provider;
+
+# TerrainActivation: replay existing cache entries into the new visibility graph on 26.2+.
+accessible class net/minecraft/client/multiplayer/ClientChunkCache$Storage
+accessible field net/minecraft/client/multiplayer/ClientChunkCache storage Lnet/minecraft/client/multiplayer/ClientChunkCache$Storage;
+accessible field net/minecraft/client/multiplayer/ClientChunkCache$Storage chunks Ljava/util/concurrent/atomic/AtomicReferenceArray;
+accessible method net/minecraft/client/multiplayer/ClientChunkCache$Storage onChunkAdded (Lnet/minecraft/world/level/chunk/LevelChunk;)V

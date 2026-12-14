@@ -129,6 +129,7 @@ final class HubSettingsTab {
 
 		void toggle(String id, String title, @Nullable String hint, boolean value, Consumer<Boolean> set) {
 			boolean hover = !hub.hasModal() && hub.hovered(x, y, w, HubScreen.ROW);
+			if (hover && "hud".equals(id)) hub.tooltip(L10n.t("twinly.settings.hud_show_tip"));
 			float t = hub.anim.to("row:" + id, hover);
 			if (t > 0.01f) Gfx.round(g, x - 4, y + 1, w + 8, HubScreen.ROW - 2, 4, ARGB.multiplyAlpha(0x0AFFFFFF, t));
 			float mid = label(title, hint, true, x);

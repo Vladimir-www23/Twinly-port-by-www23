@@ -1,6 +1,9 @@
 package dev.twinly.mixin;
 
 import dev.twinly.compat.JourneyCache;
+import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
+import dev.twinly.session.SessionDiagnostics;
 import dev.twinly.L10n;
 import dev.twinly.session.LanWorld;
 import dev.twinly.session.ServerPacks;
@@ -35,9 +38,11 @@ public abstract class ClientCommonPacketListenerImplMixin {
 	private void twinly$protectLocalWorld(ClientboundTransferPacket packet, CallbackInfo ci) {
 		if (!Minecraft.getInstance().isSameThread()) return;
 		Session session = SessionManager.byConnection(connection);
+		SwitchDiagnostics.trigger(Kind.TRANSFER_BEGIN, SessionDiagnostics.owner(session));
 		if (session != null) JourneyCache.forget(session.id);
 		if (!LanWorld.hosting()) return;
 		if (session == null || LanWorld.isHost(session)) return;
+		SwitchDiagnostics.mark(Kind.TRANSFER_BLOCKED, 0, SessionDiagnostics.owner(session));
 		connection.disconnect(L10n.c("twinly.mixed.transfer"));
 		ci.cancel();
 	}

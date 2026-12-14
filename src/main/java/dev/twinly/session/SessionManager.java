@@ -100,7 +100,7 @@ public final class SessionManager {
 	public static @Nullable Session byConnection(@Nullable Connection connection) {
 		if (connection == null) return null;
 		for (Session s : SESSIONS) {
-			if (s.connection == connection) return s;
+			if (s.ownsConnection(connection)) return s;
 		}
 		return null;
 	}
@@ -244,10 +244,17 @@ public final class SessionManager {
 		try {
 			task.run();
 		} finally {
-			s.ctx.capture(mc);
-			s.ctx.screen = null;
-			current = null;
-			FOREGROUND.apply(mc);
+			try {
+				s.captureBackground(mc);
+			} finally {
+				current = null;
+				try {
+					FOREGROUND.apply(mc);
+				} finally {
+					// The last background tick may be followed by an unrelated world change.
+					FOREGROUND.release();
+				}
+			}
 			LocalPlayer p = s.ctx.player;
 			if (p != null && p.input != IDLE_INPUT) p.input = IDLE_INPUT;
 		}
@@ -271,6 +278,7 @@ public final class SessionManager {
 		Connection connection = listener.getConnection();
 		Session existing = byConnection(connection);
 		if (existing != null) {
+			SwitchDiagnostics.mark(Kind.WORLD_LOGIN, 0, existing.id);
 			finishReconfiguration(existing);
 			return;
 		}
@@ -289,6 +297,7 @@ public final class SessionManager {
 		s.connection = connection;
 		ServerPacks.adopt(s, connection);
 		active = s;
+		SwitchDiagnostics.mark(Kind.WORLD_LOGIN, 1, s.id);
 		ModCompat.onAdoptForeground(s, listener);
 		SessionAlerts.joined(s);
 	}
@@ -296,20 +305,22 @@ public final class SessionManager {
 	public static void onBackgroundLogin() {
 		Session s = current;
 		if (s == null) return;
+		SwitchDiagnostics.mark(Kind.WORLD_LOGIN, 0, -s.id);
 		if (!finishReconfiguration(s)) SessionAlerts.joined(s);
 	}
 
 	public static void onConfigurationStart(ClientPacketListener listener) {
 		Session session = byConnection(listener.getConnection());
 		if (session != null && !session.closed) {
+			SessionDiagnostics.transition(Kind.CONFIGURATION_BEGIN, session);
 			JourneyCache.forget(session.id);
-			session.reconfiguring = true;
-			SwitchDiagnostics.mark(Kind.CONFIGURATION_BEGIN);
+			session.beginReconfiguration();
 		}
 	}
 
 	public static void onConfigurationFinished(Connection connection) {
 		Session session = byConnection(connection);
+		SwitchDiagnostics.mark(Kind.CONFIGURATION_FINISHED, 0, SessionDiagnostics.owner(session));
 		if (session != null && session.reconfiguring && !session.closed) SessionAlerts.reconfigured(session);
 	}
 
@@ -370,6 +381,7 @@ public final class SessionManager {
 			}
 			long spent = System.nanoTime() - start;
 			s.recordTick(spent);
+			SwitchDiagnostics.slowSession(Kind.SLOW_SESSION_TICK, spent, -s.id);
 			backgroundNanos += spent;
 		}
 	}
@@ -497,7 +509,7 @@ public final class SessionManager {
 
 		// A forced disconnect must still restore the integrated owner. Menu activation has no old world.
 		if (!recoveringHost && active != null && warnIfRecording()) return false;
-		int trace = SwitchDiagnostics.beginSwitch();
+		int trace = SwitchDiagnostics.beginSwitch(-target.id);
 		Session prev = active;
 		if (trace != 0) {
 			int context = prev == null ? 1 : 0;
@@ -507,7 +519,7 @@ public final class SessionManager {
 			if (prev != null && prev.serverData != null && target.serverData != null
 					&& !prev.serverData.ip.equalsIgnoreCase(target.serverData.ip)) context |= 16;
 			for (Session s : SESSIONS) if (!s.closed && s.reconfiguring) context |= 32;
-			SwitchDiagnostics.mark(Kind.SWITCH_CONTEXT, context);
+			SwitchDiagnostics.mark(Kind.SWITCH_CONTEXT, context, SessionDiagnostics.owner(prev));
 		}
 		Screen menu = prev == null && mc.level == null ? mc.gui.screen() : null;
 		if (prev != null && !prev.closed) captureActive(mc, prev);
@@ -520,6 +532,7 @@ public final class SessionManager {
 		if (menu != null) menu.removed();
 		long engineStart = SwitchDiagnostics.startTimer();
 		mc.updateLevelInEngines(target.ctx.level);
+		TerrainActivation.restore(target.ctx.level);
 		SwitchDiagnostics.finishTimer(Kind.WORLD_ENGINE_UPDATE, engineStart);
 		mc.setCameraEntity(target.ctx.player);
 		LocalPlayer player = target.ctx.player;
@@ -639,6 +652,7 @@ public final class SessionManager {
 			if (server == null || owner.connection == null) return false;
 			parkedWithWorld = false;
 			savingWorld = server;
+			SessionDiagnostics.transition(Kind.BACKGROUND_CLOSE, owner);
 			markClosed(owner, reason);
 			retire(owner);
 			owner.connection.disconnect(reason);
@@ -668,6 +682,7 @@ public final class SessionManager {
 	private static void closeBackground(Session s, Component reason) {
 		// isBackground becomes false as soon as closed is set. Retire first so even an
 		// immediate Fabric disconnect cannot unload the active account's map and voice.
+		SessionDiagnostics.transition(Kind.BACKGROUND_CLOSE, s);
 		retire(s);
 		markClosed(s, reason);
 		Connection c = s.connection;
@@ -684,11 +699,13 @@ public final class SessionManager {
 	/** Returns true if vanilla disconnect handling should be skipped. */
 	public static boolean onDisconnected(Session s, Component reason) {
 		if (s.closed) return true;
+		SwitchDiagnostics.mark(Kind.DISCONNECT, s.reconfiguring ? 1 : 0, SessionDiagnostics.owner(s));
 		if (s == active && !LanWorld.isHost(s) && LanWorld.hosting() && Minecraft.getInstance().isRunning()) {
 			// A LAN guest disconnect or an unrelated server kick must not stop the owner.
 			Session host = LanWorld.host();
 			if (host != null) changeSession(host, true);
 		}
+		if (s != active) SessionDiagnostics.transition(Kind.BACKGROUND_CLOSE, s);
 		markClosed(s, reason);
 		SessionAlerts.disconnected(s, reason);
 		if (s == active) return false;
@@ -749,6 +766,8 @@ public final class SessionManager {
 	}
 
 	private static void cleanup(Session s) {
+		// Also retire server-initiated closes before dropping strong references.
+		retire(s);
 		ClientPacketListener l = s.listener();
 		if (l != null && s != active) {
 			try {
@@ -756,10 +775,12 @@ public final class SessionManager {
 			} catch (Throwable ignored) {
 			}
 		}
-		s.ctx.clearWorld();
-		s.deferred.clear();
-		s.pendingScreen = null;
-		ModCompat.onSessionClosed(s);
+		try {
+			ModCompat.onSessionClosed(s);
+		} finally {
+			s.releaseClosed();
+		}
+		SwitchDiagnostics.mark(Kind.BACKGROUND_CLEANUP, 0, -s.id);
 	}
 
 	public static void pruneClosed(boolean all) {

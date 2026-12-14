@@ -34,6 +34,20 @@ public final class PackReload {
 
 	private PackReload() {}
 
+	static void sampleDiagnostics() {
+		long remaining = Math.max(0, quietUntil - Util.getMillis());
+		int state = remaining > 0 ? 1 : 0;
+		if (current != null) {
+			state |= 2;
+			if (prepared != null && prepared.isDone()) state |= 4;
+			if (applied) state |= 8;
+		}
+		if (again) state |= 16;
+		if (queued != null) state |= 32;
+		SwitchDiagnostics.mark(Kind.PACK_STATE, state);
+		SwitchDiagnostics.mark(Kind.QUIET_REMAINING_MS, (int) Math.min(remaining, QUIET_WINDOW_MS));
+	}
+
 	/** The pack stack was swapped for an account switch. */
 	static void allowQuiet() {
 		quietUntil = Util.getMillis() + QUIET_WINDOW_MS;
@@ -86,7 +100,9 @@ public final class PackReload {
 			applied = true;
 			SwitchDiagnostics.mark(Kind.QUIET_RELOAD_APPLY);
 			long end = Util.getMillis() + FREEZE_CAP_MS;
+			long start = SwitchDiagnostics.startTimer();
 			mc.managedBlock(() -> r.isDone() || Util.getMillis() > end);
+			if (start != 0) SwitchDiagnostics.finishTimer(r.isDone() ? Kind.QUIET_RELOAD_WAIT : Kind.QUIET_RELOAD_WAIT_CAP, start);
 		}
 		if (r.isDone()) finish(mc, r);
 	}

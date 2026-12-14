@@ -24,7 +24,14 @@ public final class SwitchDiagnosticsCheck {
 		check(SwitchDiagnostics.subsystem(new StackTraceElement[]{other}) == 0, "unknown frames anonymized");
 		check(SwitchDiagnostics.subsystem(new StackTraceElement[]{other, map}) == 1, "map classification");
 		check(SwitchDiagnostics.subsystem(new StackTraceElement[0]) == 0, "no stack");
+		SwitchDiagnostics.trigger(Kind.TRANSFER_BEGIN, 1);
+		SwitchDiagnostics.trigger(Kind.BACKGROUND_CLOSE, -2);
+		check(SwitchDiagnostics.captureCount() == 0 && SwitchDiagnostics.pendingCount() == 0, "off triggers");
 		windows();
+		noSwap();
+		transfer();
+		closeTail();
+		streamSamples();
 		bounds();
 		export();
 		System.out.println("Switch diagnostics checks passed");
@@ -61,6 +68,147 @@ public final class SwitchDiagnosticsCheck {
 		check(r.snapshots().size() == 3 && !r.snapshots().getLast().finished(), "interrupted trace preserved");
 	}
 
+	private static int find(SwitchDiagnostics.Trace trace, Kind kind, int value, int owner) {
+		var data = trace.data();
+		for (int i = 0; i < data.time.length; i++) {
+			if (data.kind[i] == kind && data.value[i] == value && data.owner[i] == owner) return i;
+		}
+		return -1;
+	}
+
+	private static void noSwap() {
+		Recorder r = new Recorder();
+		r.start(0);
+		long t = 3 * SECOND;
+		r.frame(t - 1, 1);
+		int front = r.begin(t, Kind.CONFIGURATION_BEGIN, 1);
+		r.event(t + 1, Kind.CHUNK_FOREGROUND, 0, 1); // previous world
+		r.event(t + 2, Kind.CENTER_AVAILABLE, 1, 1);
+		int back = r.begin(t + 3, Kind.CONFIGURATION_BEGIN, -2);
+		r.event(t + 4, Kind.CONFIGURATION_FINISHED, 0, -2);
+		r.event(t + 5, Kind.WORLD_LOGIN, 0, -2);
+		r.event(t + 6, Kind.CHUNK_DEFERRED, 7, -2);
+		r.frame(t + 3 * SECOND, 1);
+		var first = r.snapshots().getFirst();
+		check(!first.finished() && !first.reading().complete(), "slow no-swap transition stays open");
+		check(find(first, Kind.FIRST_CHUNK, front, 1) < 0 && find(first, Kind.FIRST_CENTER_CHUNK, front, 1) < 0,
+			"old and other session chunks cannot finish foreground");
+		check(find(first, Kind.FIRST_CHUNK, back, -2) >= 0 && r.snapshots().getLast().reading().complete(),
+			"parked route complete on deferred chunk without display");
+		t += 4 * SECOND;
+		r.event(t, Kind.CONFIGURATION_FINISHED, 0, 1);
+		r.event(t + 1, Kind.WORLD_LOGIN, 0, 1);
+		r.event(t + 2, Kind.CHUNK_FOREGROUND, 0, 1);
+		r.event(t + 3, Kind.CENTER_AVAILABLE, 0, 1);
+		r.frame(t + 4, 1);
+		r.frame(t + 5, 1);
+		r.frame(t + 6, 1);
+		r.frame(t + 7, 2); // wrong foreground resets the streak
+		r.frame(t + 8, 1);
+		r.frame(t + 9, 1);
+		check(!r.snapshots().getFirst().finished(), "steady frames must be consecutive on same world");
+		r.frame(t + 10, 1);
+		r.event(t + 11, Kind.CENTER_AVAILABLE, 1, 1);
+		r.frame(t + 2 * SECOND + 10, 1);
+		first = r.snapshots().getFirst();
+		check(first.reading().complete() && find(first, Kind.FIRST_STEADY_FRAMES, front, 1) >= 0, "steady + trailing frames");
+		check(find(first, Kind.FIRST_CENTER_CHUNK, front, 1) > find(first, Kind.FIRST_CHUNK, front, 1),
+			"cache availability is recorded separately");
+		check(!Arrays.asList(first.data().kind).contains(Kind.SWITCH_BEGIN), "no fake swap");
+
+		r.begin(t + 3 * SECOND, Kind.RESPAWN_BEGIN, 1);
+		r.frame(t + 3 * SECOND + SwitchDiagnostics.TRANSITION_LIMIT, 1);
+		var expired = r.snapshots().getLast();
+		check(expired.timeout() && !expired.finished() && !expired.reading().complete(), "missing route is bounded");
+		check(!r.activeAt(t + 34 * SECOND), "no sampler after timeout");
+	}
+
+	private static void transfer() {
+		Recorder r = new Recorder();
+		r.start(0);
+		long t = 3 * SECOND;
+		int id = r.begin(t, Kind.TRANSFER_BEGIN, 1);
+		r.connecting(t + 1, true);
+		r.event(t + 2, Kind.WORLD_LOGIN, 0, -2);
+		r.event(t + 3, Kind.CHUNK_DEFERRED, 10, -2);
+		r.event(t + 4, Kind.WORLD_LOGIN, 1, 3);
+		r.event(t + 5, Kind.CHUNK_FOREGROUND, 0, 3);
+		for (int i = 6; i <= 9; i++) r.frame(t + i, 3);
+		r.frame(t + 2 * SECOND + 9, 3);
+		var trace = r.snapshots().getFirst();
+		check(trace.reading().complete() && find(trace, Kind.TRANSFER_BEGIN, id, 1) >= 0, "transfer without switch");
+		check(find(trace, Kind.FIRST_CHUNK, id, 3) >= 0 && find(trace, Kind.FIRST_CHUNK, id, -2) < 0,
+			"transfer follows only new foreground ordinal");
+
+		t += 4 * SECOND;
+		int cancelled = r.begin(t, Kind.TRANSFER_BEGIN, 3);
+		r.connecting(t + 1, true);
+		r.connecting(t + 2, false);
+		r.event(t + 3, Kind.WORLD_LOGIN, 1, 4);
+		r.event(t + 4, Kind.CHUNK_FOREGROUND, 0, 4);
+		check(find(r.snapshots().getLast(), Kind.FIRST_CHUNK, cancelled, 4) < 0, "unrelated reconnect must not match");
+	}
+
+	private static void closeTail() {
+		Recorder r = new Recorder();
+		long t = 3 * SECOND;
+		r.start(0);
+		r.frame(t - 1, 5);
+		int closed = r.begin(t, Kind.BACKGROUND_CLOSE, -4);
+		r.event(t + 1, Kind.BACKGROUND_CLEANUP, 0, -4);
+		for (int i = 1; i <= 59000; i++) {
+			long now = t + i * 1_000_000L;
+			r.add(now, Kind.GAME_RENDER, 900_000, 0);
+			r.frame(now, 5);
+		}
+		check(r.activeAt(t + 59 * SECOND), "60-second tail not cut to switch length");
+		r.add(t + 59 * SECOND + 1, Kind.QUIET_RELOAD_WAIT, 150_000_000L, 0);
+		r.add(t + 59 * SECOND + 2, Kind.HUD_STATE, 0, 6);
+		r.frame(t + 59 * SECOND + 300_000_000L, 5);
+		r.add(t + SwitchDiagnostics.CLOSE_TAIL + 1, Kind.HUD_STATE, 0, 7);
+		r.frame(t + SwitchDiagnostics.CLOSE_TAIL + 2, 5);
+		var trace = r.snapshots().getFirst();
+		check(trace.compact() && !trace.overflow() && trace.reading().complete(), "compact ring survives 1000 FPS");
+		check(trace.data().time.length <= Recorder.COMPACT_SIZE && !r.activeAt(t + 61 * SECOND), "hard close cap");
+		check(find(trace, Kind.BACKGROUND_CLOSE, closed, -4) >= 0 && find(trace, Kind.BACKGROUND_CLEANUP, closed, -4) >= 0,
+			"close and cleanup retained after full ring wraps");
+		check(find(trace, Kind.QUIET_RELOAD_WAIT, 0, 0) >= 0 && find(trace, Kind.LONG_FRAME, 0, 5) >= 0, "late stall retained");
+		check(find(trace, Kind.HUD_STATE, 6, 0) >= 0 && find(trace, Kind.HUD_STATE, 7, 0) < 0, "late records clipped");
+		check(trace.reading().peakNs() == 300_000_000L, "exact spike independent of compact summary");
+
+		r = new Recorder();
+		r.start(0);
+		r.begin(t, Kind.BACKGROUND_CLOSE, -1);
+		for (int i = 1; i <= 10; i++) {
+			int id = r.begin(t + i);
+			r.end(id, t + i);
+		}
+		check(r.snapshots().size() == 8 && r.snapshots().getFirst().trigger() == Kind.BACKGROUND_CLOSE,
+			"burst of swaps preserves close observation");
+		for (int i = 0; i < Recorder.SIZE + 1; i++) r.add(t + 20 + i, Kind.PACK_STATE, 0, 1);
+		check(r.snapshots().getFirst().overflow(), "compact overflow visible");
+		r.stop();
+		check(!r.snapshots().getFirst().reading().complete(), "manual stop preserves partial close");
+	}
+
+	private static void streamSamples() {
+		Recorder r = new Recorder();
+		long t = 3 * SECOND;
+		r.start(0);
+		r.begin(t, Kind.MANUAL, 0);
+		r.session(t + 1, -3, 5, 10, 100, 25, 500, 1000);
+		r.session(t + 2, 1, 1, 8, 200, 3, 10, 10);
+		r.session(t + 3, 3, 9, 12, 333, 0, 550, 1200);
+		r.session(t + 4, -1, 0, 0, 0, 0, 5, -1);
+		r.frame(t + 2 * SECOND);
+		var trace = r.snapshots().getFirst();
+		check(trace.reading().complete() && find(trace, Kind.RECEIVED_BYTES, -1, -3) >= 0, "first sample is unknown");
+		check(find(trace, Kind.RECEIVED_BYTES, 50, 3) >= 0 && find(trace, Kind.SENT_BYTES, 200, 3) >= 0,
+			"TCP deltas follow session through role changes");
+		check(find(trace, Kind.RECEIVED_BYTES, -1, -1) >= 0 && find(trace, Kind.CHUNK_QUEUE, 25, -3) >= 0,
+			"counter reset and queue sample");
+	}
+
 	private static void bounds() {
 		Recorder r = new Recorder();
 		r.start(0);
@@ -94,6 +242,9 @@ public final class SwitchDiagnosticsCheck {
 			int id = SwitchDiagnostics.beginSwitch();
 			SwitchDiagnostics.mark(Kind.CHUNK_PRIORITY, 42);
 			SwitchDiagnostics.mark(Kind.SWITCH_CONTEXT, 12);
+			SwitchDiagnostics.trigger(Kind.CONFIGURATION_BEGIN, -3);
+			SwitchDiagnostics.mark(Kind.WORLD_LOGIN, 0, -3);
+			SwitchDiagnostics.mark(Kind.CHUNK_DEFERRED, 11, -3);
 			SwitchDiagnostics.finishSlowTimer(Kind.SLOW_PACKETS, 0);
 			SwitchDiagnostics.finishTimer(Kind.GAME_RENDER, SwitchDiagnostics.startTimer());
 			SwitchDiagnostics.endSwitch(id);
@@ -110,11 +261,14 @@ public final class SwitchDiagnosticsCheck {
 			check(first.getParent().equals(temp.resolve("logs").resolve("twinly")), "local destination");
 			String csv = Files.readString(first);
 			check(csv.equals(Files.readString(second)), "export uses click-time snapshot");
+			check(csv.contains("trace v2") && csv.contains("switch_id,offset_ns,kind,duration_ns,value,session,role")
+				&& csv.contains("trigger=CONFIGURATION_BEGIN") && csv.contains("origin_ns=0") && csv.contains(",11,3,BACKGROUND"),
+				"v2 keeps original columns first and correlates local ordinals");
 			check(csv.contains("complete=false") && csv.contains(",CHUNK_PRIORITY,0,42") && csv.contains(",FRAME,"), "partial CSV data");
 			check(csv.contains(",SWITCH_BEGIN,") && csv.contains(",SWITCH_END,") && csv.contains(",GAME_RENDER,"), "timing data");
 			for (String row : csv.lines().toList()) {
 				if (row.startsWith("#") || row.startsWith("switch_id,")) continue;
-				check(row.matches("[0-9]+,-?[0-9]+,[A-Z_]+,[0-9]+,-?[0-9]+"), "only numeric data and enum labels");
+				check(row.matches("[0-9]+,-?[0-9]+,[A-Z_]+,[0-9]+,-?[0-9]+,[0-9]+,(CLIENT|FOREGROUND|BACKGROUND)"), "only numeric data and enum labels");
 			}
 			check(csv.contains(",SWITCH_CONTEXT,0,12") && !csv.contains(",SLOW_PACKETS,"), "context and disabled timer");
 			check(!csv.contains(temp.toString()) && !csv.contains("Secret.java"), "no local path in export");

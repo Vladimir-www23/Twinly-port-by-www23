@@ -22,6 +22,7 @@ final class HubDiagnosticsTab {
 		int y = Math.round(top - offset), start = y;
 		boolean on = SwitchDiagnostics.enabled();
 		int n = SwitchDiagnostics.captureCount();
+		int pending = SwitchDiagnostics.pendingCount();
 		SwitchDiagnostics.Reading reading = SwitchDiagnostics.latest();
 
 		Gfx.round(g, x, y, w, 26, 5, on ? Theme.ACCENT_SOFT : Theme.CONTROL);
@@ -37,8 +38,11 @@ final class HubDiagnosticsTab {
 		y += 14;
 		Gfx.textMid(g, t("last"), Gfx.S, 8, x, y, Theme.TEXT);
 		y += 16;
-		if (n == 0 || reading.pending()) {
-			y += paragraph(g, t(n == 0 ? (on ? "waiting" : "start") : "pending"), x, y, w, Theme.TEXT_DIM);
+		if (pending > 0) y += paragraph(g, t("pending", pending), x, y, w, Theme.TEXT_DIM);
+		if (n == 0) {
+			y += paragraph(g, t(on ? "waiting" : "start"), x, y, w, Theme.TEXT_DIM);
+		} else if (reading.pending()) {
+			y += paragraph(g, t("partial"), x, y, w, Theme.WARN);
 		} else {
 			y += paragraph(g, t("result", reading.frames(), ms(reading.baselineNs()), ms(reading.peakNs())), x, y, w, Theme.TEXT);
 			if (!reading.complete()) y += paragraph(g, t("partial"), x, y, w, Theme.WARN);
@@ -48,10 +52,14 @@ final class HubDiagnosticsTab {
 		String save = t(exporting ? "saving" : "export"), clear = t("clear");
 		int saveWidth = hub.buttonWidth(save);
 		boolean ready = !exporting && n > 0;
-		hub.button(g, x, y, saveWidth, 20, save, 0, TwinlyScreen.Style.PRIMARY, ready && !reading.pending(), this::export);
+		hub.button(g, x, y, saveWidth, 20, save, 0, TwinlyScreen.Style.PRIMARY, ready, this::export);
 		hub.button(g, x + saveWidth + 6, y, hub.buttonWidth(clear, Icon.TRASH), 20, clear, Icon.TRASH,
 			TwinlyScreen.Style.SECONDARY, ready, this::clear);
-		y += 33;
+		y += 26;
+		String manual = t("manual");
+		hub.button(g, x, y, hub.buttonWidth(manual), 20, manual, 0, TwinlyScreen.Style.SECONDARY, on,
+			() -> SwitchDiagnostics.trigger(SwitchDiagnostics.Kind.MANUAL, 0));
+		y += 30;
 		if (failed) y += paragraph(g, t("error"), x, y, w, Theme.WARN);
 		if (filename != null) y += paragraph(g, t("saved", filename), x, y, w, Theme.OK);
 		y += paragraph(g, t("privacy"), x, y, w, Theme.TEXT_DIM);

@@ -9,6 +9,7 @@ import dev.twinly.session.ChunkDeferral;
 import dev.twinly.session.LanWorld;
 import dev.twinly.session.PackReload;
 import dev.twinly.session.SessionLoad;
+import dev.twinly.session.SessionDiagnostics;
 import dev.twinly.session.SessionManager;
 import dev.twinly.session.Session;
 import java.util.concurrent.CompletableFuture;
@@ -135,8 +136,17 @@ public abstract class MinecraftMixin {
 
 	@Inject(method = "runTick", at = @At("HEAD"))
 	private void twinly$frameStart(boolean advance, CallbackInfo ci) {
-		if (!SwitchDiagnostics.frame() || level == null) return;
+		if (!SwitchDiagnostics.enabled()) return;
+		int foreground = level == null ? 0 : SessionDiagnostics.owner(SessionManager.active());
+		if (!SwitchDiagnostics.frame(foreground)) return;
 		try {
+			SessionDiagnostics.sample();
+			if (level == null) return;
+			if (foreground > 0 && player != null) {
+				var center = player.chunkPosition();
+				boolean present = level.getChunkSource().hasChunk(center.x(), center.z());
+				SwitchDiagnostics.mark(Kind.CENTER_AVAILABLE, present ? 1 : 0, foreground);
+			}
 			if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium")) {
 				SwitchDiagnostics.mark(Kind.VISIBILITY_UNAVAILABLE);
 			} else {

@@ -2,6 +2,8 @@ package dev.twinly.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionLoad;
 import dev.twinly.session.SessionManager;
@@ -37,7 +39,9 @@ public abstract class ListenerAndPacketMixin {
 				} catch (Throwable t) {
 					SessionManager.crashed(session, t);
 				}
-				SessionManager.addBackgroundNanos(System.nanoTime() - start);
+				long elapsed = System.nanoTime() - start;
+				SessionManager.addBackgroundNanos(elapsed);
+				SwitchDiagnostics.slowSession(Kind.SLOW_BACKGROUND_PACKET, elapsed, -session.id);
 			} else {
 				original.call();
 			}

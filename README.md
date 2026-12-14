@@ -5,7 +5,7 @@
 <h1 align="center">twinly by www23</h1>
 
 <p align="center"><b>Два аккаунта на одном сервере в одном клиенте Minecraft</b><br>
-<a href="https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.2/twinly-1.4.2.jar">Скачать Twinly 1.4.2 (.jar)</a> · <a href="#start">Установка</a> · Minecraft Java 26.3 / Fabric</p>
+<a href="https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.3/twinly-1.4.3.jar">Скачать Twinly 1.4.3 (.jar)</a> · <a href="#start">Установка</a> · Minecraft Java 26.1–26.3 / Fabric</p>
 
 Подключите основной аккаунт и твинка к одному серверу в одном клиенте Minecraft. Играйте за любого из них, а второй останется онлайн: можно, например, передать ему вещи и тут же переключиться обратно. Запускать вторую копию игры или заново заходить на сервер не нужно.
 
@@ -60,8 +60,10 @@
 <a id="start"></a>
 ## Установка
 
-1. Нужны Minecraft Java **26.3**, **Java 25**, [Fabric Loader](https://fabricmc.net/use/) **0.19.5+** и [Fabric API для 26.3](https://modrinth.com/mod/fabric-api).
-2. Положите `twinly-1.4.2.jar` в папку `mods`, уберите старый активный JAR Twinly и перезапустите игру.
+Файлы: [для 26.3](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.3/twinly-1.4.3.jar), [для 26.2](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.3/twinly-1.4.3%2B26.2.jar), [для 26.1](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.3/twinly-1.4.3%2B26.1.jar). Не устанавливайте больше одного JAR Twinly.
+
+1. Нужны Minecraft Java **26.3, 26.2 или 26.1** (под свою версию скачайте отдельный JAR), **Java 25**, [Fabric Loader](https://fabricmc.net/use/) **0.19.5+** и [Fabric API](https://modrinth.com/mod/fabric-api) для этой версии.
+2. Положите выбранный JAR в `mods`, уберите старый активный JAR Twinly и перезапустите игру.
 3. Откройте Twinly клавишей <kbd>&#96;</kbd> (обычно <kbd>Ё</kbd>, можно переназначить) или значком Twinly в списке серверов либо в меню паузы. Выберите профиль в «Аккаунтах» и зайдите в мир или на сервер через «Сессии».
 
 Twinly ставится только на клиент. Учитывайте правила сервера о дополнительных аккаунтах.
@@ -69,7 +71,9 @@ Twinly ставится только на клиент. Учитывайте п�
 <details>
 <summary>Сборка из исходников и ошибки / Build and issues</summary>
 
-Нужен JDK 25: `./gradlew build` (Linux/macOS) или `.\gradlew.bat build` (Windows). Файл: `build/libs/twinly-1.4.2.jar`. О проблемах можно написать в [Issues](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues). Не публикуйте папку `twinly` и данные входа.
+Нужен JDK 25: `./gradlew build` (Linux/macOS) или `.\gradlew.bat build` (Windows). Файл: `build/libs/twinly-1.4.3.jar`. О проблемах можно написать в [Issues](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues). Не публикуйте папку `twinly` и данные входа.
+
+Для 26.2 или 26.1 из общего дерева выполните `python tools/prepare_port.py 26.2` или `python tools/prepare_port.py 26.1`, затем запустите Gradle `build` в созданной папке `build/ports/<версия>`. Скрипт не меняет общий исходник 26.3.
 
 </details>
 
@@ -78,7 +82,7 @@ Twinly ставится только на клиент. Учитывайте п�
 <details>
 <summary>English</summary>
 
-Play two accounts on the same server in one Minecraft client and switch between them without reconnecting. You can also keep the same account on a server while playing in a private single-player world. Access chat, inventory, crafting, and shulker previews from the hub. Twinly keeps Simple Voice Chat connected but mutes the background session. Requires Minecraft Java 26.3, Java 25, Fabric Loader 0.19.5+, and Fabric API. Put the JAR in `mods` and open Twinly with the grave accent key (rebindable) or the Twinly icon in the server list or pause menu.
+Play two accounts on the same server in one Minecraft client and switch between them without reconnecting. You can also keep the same account on a server while playing in a private single-player world. Access chat, inventory, crafting, and shulker previews from the hub. Twinly keeps Simple Voice Chat connected but mutes the background session. Requires Minecraft Java 26.1, 26.2 or 26.3 (pick the matching JAR), Java 25, Fabric Loader 0.19.5+, and Fabric API. Put the JAR in `mods` and open Twinly with the grave accent key (rebindable) or the Twinly icon in the server list or pause menu.
 
 **Flashback:** Record with just one connected session. Finish recording before switching, parking or adding sessions. Pausing is not enough. Twinly does not control or isolate recordings.
 
@@ -92,8 +96,14 @@ Play two accounts on the same server in one Minecraft client and switch between 
 
 Неофициальный проект. Не одобрен Mojang или Microsoft и не связан с ними.
 
-## Рывки при переключении аккаунтов?
+## Как записать подвисание
 
 ![Вкладка «Диагностика» в Twinly](docs/overview/diagnostics.jpg)
 
-Если при переключении игра подвисает, откройте **«Диагностика» → «Запись переключений»**. Включите запись, подождите 2 секунды, переключитесь между аккаунтами и подождите ещё 2 секунды. Нажмите **«Экспорт CSV»** и приложите файл к [сообщению об ошибке на GitHub](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues/new). Запись поможет разработчику разобраться, откуда берутся рывки и что можно исправить в следующих обновлениях.
+1. Откройте **«Диагностика» → «Запись диагностики»** и подождите 2 секунды.
+2. Повторите проблему. Переключение аккаунта, повторная настройка соединения на прокси, перенос на другой сервер, возрождение и закрытие фоновой сессии запускают запись сами. Если пропала плашка аккаунтов, нажмите **«Записать сейчас»**: сохранятся 2 секунды до нажатия и 2 после.
+3. После переключения подождите 2 секунды, при смене мира до 30 секунд, после закрытия фона 60 секунд. Дождитесь окончания записи или сделайте неполный снимок раньше. **«Экспорт CSV»** сохранит до восьми событий в `logs/twinly`. Экспорт не останавливает запись.
+
+CSV v2 содержит время кадров, этапы подключения и загрузки чанков, состояние плашки, трафик и работу сессий под временными номерами. На высоком FPS длинная запись может перейти на сводки по 250 мс (`compact=true`); потеря данных помечается отдельно (`ring_overflow=true`). Время соседних событий помогает проверить гипотезы, но не доказывает причину рывка.
+
+До экспорта данные остаются в памяти. Запись выключается при перезапуске. Для [сообщения об ошибке](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues/new) можно приложить CSV: в нём нет имён, адресов серверов, чата, данных авторизации и содержимого пакетов. Обычный `latest.log` игры не обезличен.

@@ -64,6 +64,8 @@ public final class Session {
 	public ProfileKeyPairManager keys;
 	public @Nullable ServerData serverData;
 	public volatile @Nullable Connection connection;
+	/** Only identify late callbacks; a disconnected row must not keep the transport alive. */
+	private @Nullable WeakReference<Connection> retiredConnection;
 	public volatile @Nullable Component statusMessage;
 	public volatile @Nullable Component disconnectReason;
 	public volatile boolean closed;
@@ -115,6 +117,46 @@ public final class Session {
 		this.keys = keys;
 		this.serverData = serverData;
 		this.managed = managed;
+	}
+
+	boolean ownsConnection(Connection candidate) {
+		return connection == candidate || (retiredConnection != null && retiredConnection.get() == candidate);
+	}
+
+	/** A disconnect may run inside a packet or tick. Never capture the just-released world again. */
+	void captureBackground(Minecraft mc) {
+		if (closed) return;
+		boolean changedWorld = ctx.level != mc.level;
+		ctx.capture(mc);
+		ctx.screen = null;
+		// A parked view is never picked again until activation. Do not carry an old entity across worlds.
+		if (changedWorld || reconfiguring) ctx.clearPick();
+	}
+
+	/** The old backend is gone. New configuration prompts must still be kept when they arrive. */
+	void beginReconfiguration() {
+		reconfiguring = true;
+		pendingScreen = null;
+		deferred.clear();
+		ctx.clearPick();
+	}
+
+	/** Keep account, reconnect address, reason and chat history, but not a live listener graph. */
+	void releaseClosed() {
+		if (!closed) throw new IllegalStateException("Cannot release an open session");
+		Connection old = connection;
+		if (old != null) {
+			retiredConnection = new WeakReference<>(old);
+			connection = null;
+		}
+		load.releaseConnection();
+		ctx.release();
+		deferred.clear();
+		pendingScreen = null;
+		packs.clear();
+		packStage.clear();
+		reconfiguring = false;
+		searchDirty = false;
 	}
 
 	public boolean isActive() {
@@ -304,12 +346,27 @@ public final class Session {
 			mc.options.serverRenderDistance = serverRenderDistance;
 		}
 
+		/** Unlike clearWorld on activation, a scratch / closed context has no HUD to restore later. */
+		void release() {
+			clearWorld();
+			user = null;
+			keys = null;
+			chat = null;
+			tabList = null;
+			bossOverlay = null;
+			serverRenderDistance = 0;
+		}
+
 		void clearWorld() {
 			level = null;
 			player = null;
 			gameMode = null;
 			camera = null;
 			screen = null;
+			clearPick();
+		}
+
+		void clearPick() {
 			hitResult = null;
 			crosshair = null;
 		}

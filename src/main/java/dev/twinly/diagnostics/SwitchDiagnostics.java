@@ -7,7 +7,6 @@ import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -26,12 +25,23 @@ public final class SwitchDiagnostics {
 		PACK_STACK_KEPT, PACK_STACK_CHANGED, VANILLA_RELOAD_REQUEST,
 		QUIET_RELOAD_BEGIN, QUIET_RELOAD_APPLY, QUIET_RELOAD_SUCCESS, QUIET_RELOAD_FAILURE,
 		GC_SAMPLE, GC_UNAVAILABLE, SWITCH_CONTEXT, CONFIGURATION_BEGIN,
-		SLOW_PACKETS, SLOW_TASKS, SLOW_TICK, SLOW_BACKGROUND, STALL_SAMPLE
+		SLOW_PACKETS, SLOW_TASKS, SLOW_TICK, SLOW_BACKGROUND, STALL_SAMPLE,
+		TRANSFER_BEGIN, TRANSFER_CONNECT, TRANSFER_BLOCKED, RESPAWN_BEGIN, WORLD_LOGIN,
+		FIRST_CHUNK, FIRST_CENTER_CHUNK, CENTER_AVAILABLE, FIRST_STEADY_FRAMES, BACKGROUND_CLOSE, BACKGROUND_CLEANUP, DISCONNECT,
+		MANUAL, FRAME_BATCH, LONG_FRAME, SLOW_SESSION_TICK, SLOW_BACKGROUND_PACKET,
+		LIVE_SESSIONS, SESSION_STATE, SESSION_TICK, PACKETS_PER_SECOND, CHUNK_QUEUE,
+		RECEIVED_BYTES, SENT_BYTES, BACKGROUND_WORK, PACK_STATE, QUIET_REMAINING_MS,
+		QUIET_RELOAD_WAIT, QUIET_RELOAD_WAIT_CAP, PACK_PUSH, PACK_POP, HUD_STATE, HUD_CALLS
 	}
 
 	static final long WINDOW = 2_000_000_000L;
 	private static final long POLL = 100_000_000L;
-	private static final long STALL = 500_000_000L;
+	static final long TRANSITION_LIMIT = 30_000_000_000L;
+	static final long CLOSE_TAIL = 60_000_000_000L;
+	private static final long STALL = 250_000_000L;
+	private static final long STEADY = 50_000_000L;
+	private static final long POLL_SESSIONS = 500_000_000L;
+	public static final int MAX_SESSIONS = 16;
 	private static Thread sampler;
 	private static Thread frameThread;
 	static final int LIMIT = 8;
@@ -91,6 +101,10 @@ public final class SwitchDiagnostics {
 		return recorder == null ? 0 : recorder.captures.size();
 	}
 
+	public static synchronized int pendingCount() {
+		return recorder == null ? 0 : recorder.pending;
+	}
+
 	public static synchronized Reading latest() {
 		if (recorder == null || recorder.captures.isEmpty()) return Reading.EMPTY;
 		Capture c = recorder.captures.getLast();
@@ -124,11 +138,65 @@ public final class SwitchDiagnostics {
 		recorder.add(now, kind, start == 0 ? 0 : now - start, value);
 	}
 
+	/** Signed process-local session ordinal only: foreground +n, background -n, unknown/global 0. */
+	public static void mark(Kind kind, int value, int owner) {
+		if (!enabled) return;
+		synchronized (SwitchDiagnostics.class) {
+			if (enabled) recorder.event(System.nanoTime(), kind, value, owner);
+		}
+	}
+
+	public static void slowSession(Kind kind, long elapsed, int owner) {
+		if (!enabled || elapsed < 2_000_000L) return;
+		synchronized (SwitchDiagnostics.class) {
+			if (!enabled) return;
+			long now = System.nanoTime();
+			if (now - elapsed >= recorder.started) recorder.add(now, kind, elapsed, 0, owner);
+		}
+	}
+
 	public static int beginSwitch() {
+		return beginSwitch(0);
+	}
+
+	public static int beginSwitch(int target) {
 		if (!enabled) return 0;
 		synchronized (SwitchDiagnostics.class) {
-			return enabled ? recorder.begin(System.nanoTime()) : 0;
+			return enabled ? recorder.begin(System.nanoTime(), Kind.SWITCH_BEGIN, target) : 0;
 		}
+	}
+
+	/** A separate diagnostic window even when the user never switches accounts. */
+	public static void trigger(Kind kind, int owner) {
+		if (!enabled) return;
+		synchronized (SwitchDiagnostics.class) {
+			if (enabled) recorder.begin(System.nanoTime(), kind, owner);
+		}
+	}
+
+	/** Transfer uses a new connection. Link only a transfer ConnectScreen and a new foreground join. */
+	public static void connecting(boolean transfer) {
+		if (!enabled) return;
+		synchronized (SwitchDiagnostics.class) {
+			if (enabled) recorder.connecting(System.nanoTime(), transfer);
+		}
+	}
+
+	/** Called from the low-frequency client sample, including in menus. */
+	public static synchronized boolean sampleDue(long backgroundNanos) {
+		if (!enabled) return false;
+		long now = System.nanoTime();
+		if (now - recorder.lastSessions < POLL_SESSIONS) return false;
+		if (recorder.lastWork >= 0 && backgroundNanos >= recorder.lastWork) {
+			recorder.add(now, Kind.BACKGROUND_WORK, backgroundNanos - recorder.lastWork, 0);
+		}
+		recorder.lastWork = backgroundNanos;
+		recorder.lastSessions = now;
+		return true;
+	}
+
+	public static synchronized void session(int owner, int flags, int pps, long tick, int queued, long rx, long tx) {
+		if (enabled) recorder.session(System.nanoTime(), owner, flags, pps, tick, queued, rx, tx);
 	}
 
 	public static void endSwitch(int id) {
@@ -140,6 +208,10 @@ public final class SwitchDiagnostics {
 
 	/** At runTick HEAD. True means collect one low-frequency visibility sample from the client. */
 	public static boolean frame() {
+		return frame(0);
+	}
+
+	public static boolean frame(int foreground) {
 		if (!enabled) return false;
 		synchronized (SwitchDiagnostics.class) {
 			if (!enabled) return false;
@@ -150,34 +222,36 @@ public final class SwitchDiagnostics {
 				pollGc(false);
 			}
 			frameThread = Thread.currentThread();
-			recorder.frame(now);
+			recorder.frame(now, foreground);
 			return due;
 		}
 	}
 
 	/**
-	 * One opt-in sampler, only inspecting a missing frame inside an unfinished switch window.
+	 * One opt-in sampler, only inspecting a missing frame inside a bounded, unfinished window.
 	 * Never retain or export a stack, file, method, address, session or thread name.
 	 */
 	private static void watchFrames() {
 		try {
 			while (true) {
-				Thread.sleep(250);
+				Thread.sleep(125);
 				Thread target;
 				long start;
 				synchronized (SwitchDiagnostics.class) {
 					if (Thread.currentThread() != sampler || !enabled) return;
 					target = frameThread;
 					start = recorder.lastFrame;
-					if (target == null || recorder.pending == 0 || start == Long.MIN_VALUE
-							|| System.nanoTime() - start < STALL) continue;
+					long now = System.nanoTime();
+					if (target == null || start == Long.MIN_VALUE || now - start < STALL
+							|| now - recorder.lastStack < STALL || !recorder.activeAt(now)) continue;
+					recorder.lastStack = now;
 				}
 				// Do not hold the recorder lock while waiting for another thread's stack.
 				int area = subsystem(target.getStackTrace());
 				synchronized (SwitchDiagnostics.class) {
 					if (Thread.currentThread() != sampler || !enabled) return;
-					if (target == frameThread && recorder.lastFrame == start && recorder.pending != 0) {
-						long now = System.nanoTime();
+					long now = System.nanoTime();
+					if (target == frameThread && recorder.lastFrame == start && recorder.activeAt(now)) {
 						recorder.add(now, Kind.STALL_SAMPLE, now - start, area);
 					}
 				}
@@ -197,6 +271,8 @@ public final class SwitchDiagnostics {
 			if (type.startsWith("net.caffeinemc.mods.sodium.")) return 2;
 			if (type.startsWith("fi.dy.masa.litematica.")) return 3;
 			if (type.startsWith("de.maxhenkel.voicechat.")) return 4;
+			if (type.startsWith("dev.twinly.session.PackReload") || type.startsWith("net.minecraft.server.packs.")
+					|| type.startsWith("net.minecraft.client.resources.")) return 8;
 			if (type.startsWith("dev.twinly.")) return 5;
 			if (type.startsWith("net.minecraft.network.") || type.startsWith("io.netty.")) return 6;
 			if (type.startsWith("net.minecraft.client.renderer.") || type.startsWith("com.mojang.blaze3d.")) return 7;
@@ -241,7 +317,7 @@ public final class SwitchDiagnostics {
 		List<Trace> snapshots;
 		synchronized (SwitchDiagnostics.class) {
 			if (recorder == null || recorder.captures.isEmpty()) {
-				return CompletableFuture.failedFuture(new IOException("No switches"));
+				return CompletableFuture.failedFuture(new IOException("No events"));
 			}
 			snapshots = recorder.snapshots();
 		}
@@ -258,7 +334,7 @@ public final class SwitchDiagnostics {
 	public static Path export(Path gameDir) throws IOException {
 		List<Trace> snapshots;
 		synchronized (SwitchDiagnostics.class) {
-			if (recorder == null || recorder.captures.isEmpty()) throw new IOException("No switches");
+			if (recorder == null || recorder.captures.isEmpty()) throw new IOException("No events");
 			snapshots = recorder.snapshots();
 		}
 		return write(gameDir, snapshots);
@@ -268,29 +344,49 @@ public final class SwitchDiagnostics {
 		Path folder = Files.createDirectories(gameDir.resolve("logs").resolve("twinly"));
 		Path file = Files.createTempFile(folder, "switch-", ".csv");
 		try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-			out.write("# Twinly switch trace v1. Correlation only, not a cause. No account or server identifiers.\n");
-			out.write("# Times are monotonic; offset_ns = sample/end relative to SWITCH_BEGIN; FRAME = runTick start-to-start.\n");
-			out.write("# Window: 2s before switch through first completed frame at least 2s after return. Overlaps repeat.\n");
+			out.write("# Twinly switch trace v2. Correlation only. No account/server identifiers, user text or packet data.\n");
+			out.write("# First five columns retain v1 units. switch_id now identifies ANY trigger. offset_ns is relative to that trigger.\n");
+			out.write("# origin_ns is relative to the oldest exported trigger. Overlaps repeat: compare origin_ns + offset_ns.\n");
+			out.write("# session is a process-local ordinal, never an account. 0/CLIENT = global or not bound yet. Role at event time.\n");
+			out.write("# Up to eight windows, 2s prehistory. Switch: +2s after return. Manual: +2s. Background close: +60s from trigger.\n");
+			out.write("# Routes: reconfiguration, transfer or respawn. End 2s after first steady frames (parked: first deferred chunk), 30s cap.\n");
+			out.write("# RESPAWN_BEGIN may also be a normal dimension change or death. TRANSFER_CONNECT links the next new foreground login only.\n");
+			out.write("# Trigger, SWITCH_END, BACKGROUND_CLEANUP, TRANSFER_CONNECT, FIRST_CHUNK and FIRST_STEADY_FRAMES values are window IDs.\n");
+			out.write("# WORLD_LOGIN: 1=new foreground, 0=existing or parked. FIRST_CHUNK is arrival, not mesh readiness. No new chunk is required for a switch.\n");
+			out.write("# CENTER_AVAILABLE: 1=player chunk present in foreground client cache (~100ms poll). FIRST_CENTER_CHUNK: first hit, window ID.\n");
+			out.write("# FIRST_STEADY_FRAMES: 3 consecutive runTick intervals <=50ms with target foreground world; not proof of terrain readiness.\n");
+			out.write("# FRAME = runTick start-to-start. compact=true: FRAME_BATCH = peak interval/count per ~250ms, LONG_FRAME >=100ms (overlap).\n");
+			out.write("# Compact fallback omits registry, per-chunk and sub-50ms render/phase events and uses the same milestones. ring_overflow indicates missing history.\n");
 			out.write("# GAME_RENDER is elapsed client render call time, not GPU. RENDER_INVALIDATE is allChanged, not mesh completion.\n");
-			out.write("# GC_SAMPLE: value = JVM-wide collection count delta; duration = aggregate reported ms converted to ns since prior poll (~100ms). Not a pause or exact instant.\n");
-			out.write("# VISIBLE_SECTIONS counts vanilla sections only; VISIBILITY_UNAVAILABLE means unsupported renderer. No Sodium worker or GPU timing.\n");
-			out.write("# CHUNK_PRIORITY / CHUNK_DEFERRED: queued chunk count. REGISTRY_PACKET: handler returned. VANILLA_RELOAD_REQUEST is not an applied pack.\n");
-			out.write("# SWITCH_BEGIN / SWITCH_END value: local ordinal. Other unused numeric fields are zero.\n");
-			out.write("# SWITCH_CONTEXT flags: 1=from menu, 2=from integrated host, 4=to integrated host, 8=different dimension, 16=different endpoint, 32=reconfiguration in progress.\n");
-			out.write("# CONFIGURATION_BEGIN: server requested configuration. SLOW_*: elapsed >=2ms; packets, tasks, client tick and background tick are measured separately. Timers may nest.\n");
-			out.write("# STALL_SAMPLE: elapsed since frame start, not additional time; first recognized subsystem on a sampled client stack after 500ms. No stack content retained.\n");
-			out.write("# Areas: 0=other, 1=JourneyMap, 2=Sodium, 3=Litematica, 4=Simple Voice Chat, 5=Twinly, 6=network, 7=rendering. Sampling does not establish causation.\n");
+			out.write("# GC_SAMPLE: count and aggregate JVM collection time since prior poll (~100ms), not an exact pause or timestamp.\n");
+			out.write("# VISIBLE_SECTIONS counts vanilla sections only; VISIBILITY_UNAVAILABLE means unsupported renderer. No Sodium worker/GPU timing.\n");
+			out.write("# DISCONNECT: 1=during reconfiguration. PACK_PUSH: 1=required. PACK_POP: 1=all. PACK_STACK_*: requested stack size.\n");
+			out.write("# CHUNK_PRIORITY / CHUNK_DEFERRED / CHUNK_QUEUE: queued chunks. REGISTRY_PACKET and CONFIGURATION_FINISHED: handler returned.\n");
+			out.write("# SWITCH_CONTEXT flags: 1=menu, 2=from host, 4=to host, 8=different dimension, 16=different endpoint, 32=reconfiguring.\n");
+			out.write("# SLOW_* >=2ms. SLOW_BACKGROUND_PACKET measures one parked handler, SLOW_SESSION_TICK one parked tick. Timers may nest.\n");
+			out.write("# ~500ms poll, max 16 sessions. SESSION_STATE flags: 1=connected, 2=reconfiguring, 4=host, 8=world, 16=server packs, 32=search dirty.\n");
+			out.write("# SESSION_TICK smoothed ns; PACKETS_PER_SECOND last whole second; BACKGROUND_WORK elapsed parked ticks + handlers since poll.\n");
+			out.write("# RECEIVED_BYTES / SENT_BYTES TCP deltas since prior session sample (duration_ns = interval, -1=unavailable, int capped).\n");
+			out.write("# PACK_STATE flags: 1=quiet allowed, 2=busy, 4=prepared, 8=applying, 16=repeat, 32=vanilla queued. QUIET_REMAINING_MS is eligibility only.\n");
+			out.write("# QUIET_RELOAD_WAIT is main-thread wait; WAIT_CAP means still pending. VANILLA_RELOAD_REQUEST does not mean packs applied.\n");
+			out.write("# HUD_CALLS cumulative render invocations; HUD_STATE 0=not called, 1=off, 2=F1, 3=F3, 4=Twinly screen, 5=<2 sessions, 6=submitted, 7=unfinished.\n");
+			out.write("# STALL_SAMPLE: elapsed since frame start, not additive. First recognized client stack subsystem after 250ms. Stack never retained.\n");
+			out.write("# Areas: 0=other, 1=JourneyMap, 2=Sodium, 3=Litematica, 4=Simple Voice Chat, 5=Twinly, 6=network, 7=rendering, 8=resources.\n");
+			long origin = snapshots.getFirst().start;
 			for (Trace trace : snapshots) {
-				out.write("# switch_id=" + trace.id + " complete=" + trace.reading.complete()
-					+ " finished=" + trace.finished + " history_short=" + trace.shortHistory
-					+ " ring_overflow=" + trace.overflow + " gc_available=" + trace.gc + "\n");
+				out.write("# switch_id=" + trace.id + " trigger=" + trace.trigger + " origin_ns=" + (trace.start - origin)
+					+ " complete=" + trace.reading.complete() + " finished=" + trace.finished + " timed_out=" + trace.timeout
+					+ " history_short=" + trace.shortHistory + " ring_overflow=" + trace.overflow
+					+ " compact=" + trace.compact + " gc_available=" + trace.gc + "\n");
 			}
-			out.write("switch_id,offset_ns,kind,duration_ns,value\n");
+			out.write("switch_id,offset_ns,kind,duration_ns,value,session,role\n");
 			for (Trace trace : snapshots) {
 				Data data = trace.data;
 				for (int i = 0; i < data.time.length; i++) {
+					int owner = data.owner[i];
+					String role = owner == 0 ? "CLIENT" : owner > 0 ? "FOREGROUND" : "BACKGROUND";
 					out.write(trace.id + "," + (data.time[i] - trace.start) + "," + data.kind[i]
-						+ "," + data.duration[i] + "," + data.value[i] + "\n");
+						+ "," + data.duration[i] + "," + data.value[i] + "," + Math.abs(owner) + "," + role + "\n");
 				}
 			}
 		} catch (IOException failure) {
@@ -308,13 +404,14 @@ public final class SwitchDiagnostics {
 	/** Structure of arrays: no event objects while recording or while copying a window. */
 	static final class Data {
 		final long[] time, duration;
-		final int[] value;
+		final int[] value, owner;
 		final Kind[] kind;
 
 		Data(int n) {
 			time = new long[n];
 			duration = new long[n];
 			value = new int[n];
+			owner = new int[n];
 			kind = new Kind[n];
 		}
 
@@ -322,85 +419,309 @@ public final class SwitchDiagnostics {
 			System.arraycopy(time, from, dest.time, to, count);
 			System.arraycopy(duration, from, dest.duration, to, count);
 			System.arraycopy(value, from, dest.value, to, count);
+			System.arraycopy(owner, from, dest.owner, to, count);
 			System.arraycopy(kind, from, dest.kind, to, count);
 		}
 	}
 
-	static record Trace(int id, long start, boolean finished, boolean shortHistory, boolean overflow,
-	                    boolean gc, Data data, Reading reading) {}
+	static record Trace(int id, Kind trigger, long start, boolean finished, boolean timeout,
+	                    boolean shortHistory, boolean overflow, boolean compact, boolean gc,
+	                    Data data, Reading reading) {}
 
 	private static final class Capture {
 		final int id;
-		final long start;
-		long end;
+		final Kind trigger;
+		final long start, limit;
+		final boolean route;
+		int target;
+		boolean joined, firstChunk, center, steady, finished, superseded;
+		long end, baseline, peak;
+		int frames, consecutive;
 		Trace trace;
 
-		Capture(int id, long start) {
+		Capture(int id, Kind trigger, long start, int owner) {
 			this.id = id;
+			this.trigger = trigger;
 			this.start = start;
+			this.target = Math.abs(owner);
+			route = trigger == Kind.CONFIGURATION_BEGIN || trigger == Kind.TRANSFER_BEGIN || trigger == Kind.RESPAWN_BEGIN;
+			joined = trigger == Kind.RESPAWN_BEGIN || trigger == Kind.SWITCH_BEGIN;
+			limit = start + (trigger == Kind.BACKGROUND_CLOSE ? CLOSE_TAIL : TRANSITION_LIMIT);
+			if (trigger == Kind.MANUAL) finish(start);
+		}
+
+		void finish(long now) {
+			end = now;
+			finished = true;
+		}
+
+		long until() {
+			if (!finished || trigger == Kind.BACKGROUND_CLOSE) return limit;
+			return Math.min(limit, end + WINDOW);
+		}
+
+		boolean open(long now) {
+			return trace == null && now <= until();
+		}
+	}
+
+	/** Two shared rings, not a per-window copy on every event. Capacities are powers of two. */
+	private static final class Ring {
+		final Data data;
+		final int mask;
+		int first, size;
+		long overwrittenThrough = Long.MIN_VALUE;
+
+		Ring(int capacity) {
+			data = new Data(capacity);
+			mask = capacity - 1;
+		}
+
+		void add(long now, Kind kind, long elapsed, int value, int owner) {
+			int i = (first + size) & mask;
+			if (size == data.time.length) {
+				overwrittenThrough = data.time[first];
+				first = (first + 1) & mask;
+			} else size++;
+			data.time[i] = now;
+			data.duration[i] = elapsed;
+			data.kind[i] = kind;
+			data.value[i] = value;
+			data.owner[i] = owner;
+		}
+
+		void baseline(Capture c) {
+			long total = 0;
+			for (int j = size - 1; j >= 0; j--) {
+				int i = (first + j) & mask;
+				if (data.time[i] < c.start - WINDOW) break;
+				if (data.kind[i] != Kind.FRAME) continue;
+				c.frames++;
+				total += data.duration[i];
+			}
+			if (c.frames > 0) c.baseline = total / c.frames;
+		}
+
+		Data between(long from, long until) {
+			int skip = 0, end = size;
+			while (skip < end && data.time[(first + skip) & mask] < from) skip++;
+			while (end > skip && data.time[(first + end - 1) & mask] > until) end--;
+			int pos = (first + skip) & mask, n = end - skip;
+			int firstPart = Math.min(n, data.time.length - pos);
+			Data result = new Data(n);
+			data.copy(result, pos, 0, firstPart);
+			data.copy(result, 0, firstPart, n - firstPart);
+			return result;
 		}
 	}
 
 	/** Called only under our lock. Clock supplied by the hooks, deterministic in offline tests. */
 	static final class Recorder {
-		static final int SIZE = 32768;
-		private static final int MASK = SIZE - 1;
-		private final ArrayDeque<Capture> captures = new ArrayDeque<>(LIMIT);
-		private Data live;
-		private long started, lastFrame, overwrittenThrough;
-		private int first, size, nextId, pending;
+		static final int SIZE = 32768, COMPACT_SIZE = 16384;
+		private final ArrayList<Capture> captures = new ArrayList<>(LIMIT);
+		private Ring live, compact;
+		private long started, lastFrame, lastStack, lastSessions, lastWork;
+		private int nextId, pending, transfer, connecting;
+		private long batchStart, batchPeak;
+		private int batchCount;
+		private final int[] owners = new int[MAX_SESSIONS];
+		private final long[] received = new long[MAX_SESSIONS], sent = new long[MAX_SESSIONS], sampled = new long[MAX_SESSIONS];
+		private int slot;
 		boolean gcAvailable;
 
 		void start(long now) {
-			started = now;
-			live = new Data(SIZE);
-			first = size = pending = 0;
-			lastFrame = overwrittenThrough = Long.MIN_VALUE;
+			started = batchStart = lastStack = now;
+			lastSessions = now - POLL_SESSIONS;
+			lastWork = -1;
+			live = new Ring(SIZE);
+			compact = new Ring(COMPACT_SIZE);
+			pending = transfer = connecting = batchCount = slot = 0;
+			batchPeak = 0;
+			lastFrame = Long.MIN_VALUE;
+			java.util.Arrays.fill(owners, 0);
 		}
 
 		void stop() {
 			for (Capture c : captures) if (c.trace == null) c.trace = freeze(c, false);
-			live = null;
+			live = compact = null;
 			pending = 0;
 		}
 
+		boolean activeAt(long now) {
+			if (pending == 0) return false;
+			for (int i = 0; i < captures.size(); i++) if (captures.get(i).open(now)) return true;
+			return false;
+		}
+
 		int begin(long now) {
-			if (captures.size() == LIMIT && captures.removeFirst().trace == null) pending--;
-			Capture c = new Capture(++nextId, now);
+			return begin(now, Kind.SWITCH_BEGIN, 0);
+		}
+
+		int begin(long now, Kind kind, int owner) {
+			if (captures.size() == LIMIT) {
+				// A burst of swaps must not evict the last ongoing post-close observation.
+				Capture victim = captures.getFirst();
+				if (victim.trigger == Kind.BACKGROUND_CLOSE && victim.open(now) && kind != Kind.BACKGROUND_CLOSE) {
+					for (Capture c : captures) {
+						if (c.trigger != Kind.BACKGROUND_CLOSE || !c.open(now)) {
+							victim = c;
+							break;
+						}
+					}
+				}
+				captures.remove(victim);
+				if (victim.trace == null) pending--;
+			}
+			Capture c = new Capture(++nextId, kind, now, owner);
+			if (c.route) {
+				// Re-entry on one connection cannot finish its predecessor's milestones.
+				for (Capture prev : captures) {
+					if (prev.open(now) && prev.route && !prev.finished && prev.target == c.target) prev.superseded = true;
+				}
+			}
+			if (kind == Kind.TRANSFER_BEGIN && owner >= 0) {
+				transfer = c.id;
+				connecting = 0;
+			}
+			live.baseline(c);
 			captures.add(c);
 			pending++;
-			add(now, Kind.SWITCH_BEGIN, 0, c.id);
+			add(now, kind, 0, c.id, owner);
 			return c.id;
 		}
 
 		void end(int id, long now) {
 			for (Capture c : captures) {
-				if (c.id != id || c.trace != null) continue;
-				c.end = now;
-				add(now, Kind.SWITCH_END, now - c.start, c.id);
+				if (c.id != id || c.finished || c.trigger != Kind.SWITCH_BEGIN || !c.open(now)) continue;
+				c.finish(now);
+				add(now, Kind.SWITCH_END, now - c.start, c.id, c.target);
 				break;
 			}
 		}
 
+		void connecting(long now, boolean isTransfer) {
+			connecting = isTransfer ? transfer : 0;
+			transfer = 0;
+			if (connecting != 0) add(now, Kind.TRANSFER_CONNECT, 0, connecting, 0);
+		}
+
+		void event(long now, Kind kind, int value, int owner) {
+			if (kind != Kind.BACKGROUND_CLEANUP) add(now, kind, 0, value, owner);
+			if (pending == 0 || owner == 0) return;
+			boolean login = kind == Kind.WORLD_LOGIN;
+			boolean chunk = kind == Kind.CHUNK_FOREGROUND || kind == Kind.CHUNK_DEFERRED;
+			boolean cleanup = kind == Kind.BACKGROUND_CLEANUP;
+			boolean center = kind == Kind.CENTER_AVAILABLE && value == 1;
+			if (!login && !chunk && !cleanup && !center) return;
+			for (int i = 0; i < captures.size(); i++) {
+				Capture c = captures.get(i);
+				if (!c.open(now) || c.superseded) continue;
+				if (login && value == 1 && owner > 0 && c.id == connecting) {
+					c.target = owner;
+					c.joined = true;
+					continue;
+				}
+				if (c.target != Math.abs(owner)) continue;
+				if (cleanup && c.trigger == Kind.BACKGROUND_CLOSE && !c.finished) {
+					c.finish(now);
+					add(now, kind, now - c.start, c.id, owner);
+				} else if (login && c.trigger == Kind.CONFIGURATION_BEGIN && !c.firstChunk) {
+					c.joined = true;
+				} else if (center && c.joined && !c.center && (c.route || c.finished)) {
+					c.center = true;
+					add(now, Kind.FIRST_CENTER_CHUNK, now - c.start, c.id, owner);
+				} else if (chunk && c.joined && !c.firstChunk && (c.route || (owner > 0 && c.finished))) {
+					c.firstChunk = true;
+					add(now, Kind.FIRST_CHUNK, now - c.start, c.id, owner);
+					if (c.route && owner < 0) c.finish(now);
+				}
+			}
+			if (login && value == 1 && owner > 0) connecting = 0;
+		}
+
+		void session(long now, int owner, int flags, int pps, long tick, int queued, long rx, long tx) {
+			if (owner == 0) return;
+			add(now, Kind.SESSION_STATE, 0, flags, owner);
+			add(now, Kind.SESSION_TICK, tick, 0, owner);
+			add(now, Kind.PACKETS_PER_SECOND, 0, pps, owner);
+			add(now, Kind.CHUNK_QUEUE, 0, queued, owner);
+			int id = Math.abs(owner);
+			int i = 0;
+			while (i < MAX_SESSIONS && owners[i] != id) i++;
+			boolean known = i < MAX_SESSIONS;
+			if (!known) {
+				i = slot;
+				slot = (slot + 1) % MAX_SESSIONS;
+				owners[i] = id;
+			}
+			long elapsed = known ? now - sampled[i] : 0;
+			add(now, Kind.RECEIVED_BYTES, elapsed, delta(known ? received[i] : -1, rx), owner);
+			add(now, Kind.SENT_BYTES, elapsed, delta(known ? sent[i] : -1, tx), owner);
+			received[i] = rx;
+			sent[i] = tx;
+			sampled[i] = now;
+		}
+
+		private static int delta(long before, long after) {
+			return before < 0 || after < before ? -1 : (int) Math.min(Integer.MAX_VALUE, after - before);
+		}
+
 		void add(long now, Kind kind, long elapsed, int value) {
-			int i = (first + size) & MASK;
-			if (size == SIZE) {
-				overwrittenThrough = live.time[first];
-				first = (first + 1) & MASK;
-			} else size++;
-			live.time[i] = now;
-			live.duration[i] = elapsed;
-			live.kind[i] = kind;
-			live.value[i] = value;
+			add(now, kind, elapsed, value, 0);
+		}
+
+		void add(long now, Kind kind, long elapsed, int value, int owner) {
+			live.add(now, kind, elapsed, value, owner);
+			// Keep milestones and the slow tail even at high FPS or during a chunk burst.
+			switch (kind) {
+				case FRAME, CHUNK_FOREGROUND, CHUNK_DEFERRED, REGISTRY_PACKET -> { return; }
+				case GAME_RENDER, SLOW_PACKETS, SLOW_TASKS, SLOW_TICK, SLOW_BACKGROUND,
+						SLOW_SESSION_TICK, SLOW_BACKGROUND_PACKET, CHUNK_REPLAY -> {
+					if (elapsed < STEADY) return;
+				}
+				default -> {}
+			}
+			compact.add(now, kind, elapsed, value, owner);
 		}
 
 		void frame(long now) {
-			if (lastFrame != Long.MIN_VALUE) add(now, Kind.FRAME, now - lastFrame, 0);
+			frame(now, 0);
+		}
+
+		void frame(long now, int foreground) {
+			long previous = lastFrame;
+			long elapsed = previous == Long.MIN_VALUE ? 0 : now - previous;
+			if (previous != Long.MIN_VALUE) {
+				add(now, Kind.FRAME, elapsed, 0, foreground);
+				batchCount++;
+				batchPeak = Math.max(batchPeak, elapsed);
+				if (elapsed >= POLL) compact.add(now, Kind.LONG_FRAME, elapsed, 0, foreground);
+				if (now - batchStart >= STALL) {
+					compact.add(now, Kind.FRAME_BATCH, batchPeak, batchCount, 0);
+					batchStart = now;
+					batchPeak = batchCount = 0;
+				}
+			}
 			lastFrame = now;
 			if (pending == 0) return;
-			// A bounded queue keeps closely spaced switches independent. No per-frame list copies.
-			for (Capture c : captures) {
-				if (c.trace != null || now - (c.end != 0 ? c.end : c.start) < WINDOW) continue;
+			for (int i = 0; i < captures.size(); i++) {
+				Capture c = captures.get(i);
+				if (c.trace != null) continue;
+				if (now <= c.limit && previous != Long.MIN_VALUE) {
+					c.frames++;
+					c.peak = Math.max(c.peak, elapsed);
+					if (!c.steady && !c.superseded && ((c.route && c.firstChunk && !c.finished)
+							|| (c.trigger == Kind.SWITCH_BEGIN && c.finished))) {
+						c.consecutive = foreground > 0 && c.target == foreground && elapsed <= STEADY
+							? c.consecutive + 1 : 0;
+						if (c.consecutive == 3) {
+							c.steady = true;
+							add(now, Kind.FIRST_STEADY_FRAMES, now - c.start, c.id, foreground);
+							if (c.route) c.finish(now);
+						}
+					}
+				}
+				if (now < c.until()) continue;
 				c.trace = freeze(c, true);
 				pending--;
 			}
@@ -414,28 +735,16 @@ public final class SwitchDiagnostics {
 
 		private Trace freeze(Capture c, boolean elapsed) {
 			long from = c.start - WINDOW;
-			int skip = 0;
-			while (skip < size && live.time[(first + skip) & MASK] < from) skip++;
-			int pos = (first + skip) & MASK, n = size - skip;
-			int firstPart = Math.min(n, SIZE - pos);
-			Data data = new Data(n);
-			live.copy(data, pos, 0, firstPart);
-			live.copy(data, 0, firstPart, n - firstPart);
-			long total = 0, peak = 0;
-			int pre = 0, count = 0;
-			for (int i = 0; i < n; i++) {
-				if (data.kind[i] != Kind.FRAME) continue;
-				count++;
-				if (data.time[i] <= c.start) {
-					total += data.duration[i];
-					pre++;
-				} else peak = Math.max(peak, data.duration[i]);
-			}
-			boolean overflow = overwrittenThrough >= from;
+			boolean summarized = live.overwrittenThrough >= from && (c.route || c.trigger == Kind.BACKGROUND_CLOSE);
+			Ring source = summarized ? compact : live;
+			// The first resumed frame can cross the natural +2s boundary, never the hard limit.
+			Data data = source.between(from, c.limit);
+			boolean overflow = source.overwrittenThrough >= from;
 			boolean shortHistory = started > from;
-			boolean full = elapsed && c.end != 0 && !overflow && !shortHistory;
-			Reading reading = new Reading(false, full, count, pre > 0 ? total / pre : 0, peak);
-			return new Trace(c.id, c.start, c.end != 0, shortHistory, overflow, gcAvailable, data, reading);
+			boolean timeout = elapsed && (!c.finished || (c.trigger != Kind.BACKGROUND_CLOSE && c.end + WINDOW > c.limit));
+			boolean full = elapsed && !timeout && !overflow && !shortHistory;
+			Reading reading = new Reading(false, full, c.frames, c.baseline, c.peak);
+			return new Trace(c.id, c.trigger, c.start, c.finished, timeout, shortHistory, overflow, summarized, gcAvailable, data, reading);
 		}
 	}
 }

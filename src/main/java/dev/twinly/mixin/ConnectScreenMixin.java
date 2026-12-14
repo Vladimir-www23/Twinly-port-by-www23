@@ -1,6 +1,7 @@
 package dev.twinly.mixin;
 
 import dev.twinly.L10n;
+import dev.twinly.diagnostics.SwitchDiagnostics;
 import dev.twinly.compat.FlashbackCompat;
 import dev.twinly.session.LanWorld;
 import dev.twinly.session.Session;
@@ -25,6 +26,7 @@ abstract class ConnectScreenMixin {
 	@Inject(method = "startConnecting", at = @At("HEAD"), cancellable = true)
 	private static void twinly$resumeExisting(Screen parent, Minecraft mc, ServerAddress address, ServerData data,
 			boolean quickPlay, @Nullable TransferState transfer, CallbackInfo ci) {
+		if (!SessionManager.inBackground()) SwitchDiagnostics.connecting(transfer != null);
 		if (transfer != null || SessionManager.inBackground()) return;
 		SessionManager.syncLauncherIdentity(mc);
 		Session existing = SessionManager.sessionOf(mc.getUser(), SessionEndpoint.of(address));

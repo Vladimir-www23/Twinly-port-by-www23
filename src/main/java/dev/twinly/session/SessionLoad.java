@@ -84,6 +84,10 @@ public final class SessionLoad {
 		scopes.transfer(previous, scopes.current());
 	}
 
+	void releaseConnection() {
+		connection = null;
+	}
+
 	private void roll(@Nullable Connection current, long now) {
 		long elapsed = now - since;
 		if (elapsed < SECOND) return;
