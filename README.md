@@ -59,7 +59,7 @@
 ## Установка
 
 1. Нужны Minecraft Java **26.3**, **Java 25**, [Fabric Loader](https://fabricmc.net/use/) **0.19.5+** и [Fabric API для 26.3](https://modrinth.com/mod/fabric-api).
-2. Положите `twinly-1.4.0.jar` в папку `mods`, уберите старый активный JAR Twinly и перезапустите игру.
+2. Положите `twinly-1.4.1.jar` в папку `mods`, уберите старый активный JAR Twinly и перезапустите игру.
 3. Нажмите <kbd>&#96;</kbd> (обычно <kbd>Ё</kbd>) или кнопку с двумя карточками в паузе либо списке серверов. Выберите профиль в «Аккаунтах» и зайдите в мир или на сервер через «Сессии».
 
 Twinly ставится только на клиент. Учитывайте правила сервера о дополнительных аккаунтах.
@@ -67,7 +67,7 @@ Twinly ставится только на клиент. Учитывайте п�
 <details>
 <summary>Сборка из исходников и ошибки / Build and issues</summary>
 
-Нужен JDK 25: `./gradlew build` (Linux/macOS) или `.\gradlew.bat build` (Windows). Файл: `build/libs/twinly-1.4.0.jar`. О проблемах можно написать в [Issues](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues). Не публикуйте папку `twinly` и данные входа.
+Нужен JDK 25: `./gradlew build` (Linux/macOS) или `.\gradlew.bat build` (Windows). Файл: `build/libs/twinly-1.4.1.jar`. О проблемах можно написать в [Issues](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues). Не публикуйте папку `twinly` и данные входа.
 
 </details>
 
