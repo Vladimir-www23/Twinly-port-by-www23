@@ -169,6 +169,7 @@ final class HubSessionsTab {
 			}
 			if (s.serverData != null && s.managed && hub.canAdd()) {
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.REFRESH, Theme.TEXT_DIM, Theme.ACCENT_HI, L10n.t("twinly.tip.reconnect"), () -> {
+					if (SessionManager.warnIfRecording()) return;
 					SessionManager.remove(s);
 					String err = SessionConnector.connect(s.account, s.serverData);
 					if (err != null) Notifications.push(Notifications.Kind.DANGER, L10n.t("twinly.notify.failed"), err);

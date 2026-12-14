@@ -72,20 +72,11 @@ public class TwinlyClient implements ClientModInitializer {
 		HudElementRegistry.attachElementAfter(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath(MOD_ID, "sessions"), Hud::render);
 
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
-			boolean paused = screen instanceof PauseScreen pause && pause.showsPauseMenu();
-			boolean parked = screen instanceof TitleScreen && SessionManager.liveCount() > 0;
-			if (paused || parked || screen instanceof JoinMultiplayerScreen) {
+			if ((screen instanceof PauseScreen pause && pause.showsPauseMenu()) || screen instanceof JoinMultiplayerScreen) {
 				Screens.getWidgets(screen).add(BrandIcon.button(6, 6, L10n.c("twinly.menu.open_hub"),
 					() -> mc.gui.setScreen(new HubScreen(screen))));
 			}
-			if (paused) {
-				var session = SessionManager.active();
-				if (SessionManager.canPark(session)) {
-					Screens.getWidgets(screen).add(BrandIcon.parkButton(34, 6, L10n.c("twinly.tip.park"),
-						() -> { if (mc.gui.screen() == screen) SessionManager.parkActive(session); }));
-				}
-			}
-			// The shortcut also opens the hub when no sessions are running.
+			// Keep the menu shortcut independent of the button: the title screen is keyboard-only.
 			if (screen instanceof JoinMultiplayerScreen || screen instanceof TitleScreen) {
 				ScreenKeyboardEvents.afterKeyPress(screen).register((s, event) -> {
 					if (hubKey.matches(event) && !(s.getFocused() instanceof EditBox)) mc.gui.setScreen(new HubScreen(s));

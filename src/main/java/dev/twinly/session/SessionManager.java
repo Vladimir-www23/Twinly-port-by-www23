@@ -1,5 +1,7 @@
 package dev.twinly.session;
 
+import dev.twinly.compat.FlashbackCompat;
+import dev.twinly.compat.JourneyCache;
 import dev.twinly.L10n;
 import dev.twinly.TwinlyClient;
 import dev.twinly.TwinlyConfig;
@@ -180,6 +182,7 @@ public final class SessionManager {
 	}
 
 	static void drop(Session s) {
+		JourneyCache.forget(s.id);
 		ModCompat.onSessionClosed(s);
 		retire(s);
 		SESSIONS.remove(s);
@@ -299,6 +302,7 @@ public final class SessionManager {
 	public static void onConfigurationStart(ClientPacketListener listener) {
 		Session session = byConnection(listener.getConnection());
 		if (session != null && !session.closed) {
+			JourneyCache.forget(session.id);
 			session.reconfiguring = true;
 			SwitchDiagnostics.mark(Kind.CONFIGURATION_BEGIN);
 		}
@@ -428,7 +432,7 @@ public final class SessionManager {
 
 	/** Bind UI actions to the original session. A stale button must not park its replacement. */
 	public static boolean parkActive(@Nullable Session session) {
-		if (!canPark(session)) return false;
+		if (!canPark(session) || warnIfRecording()) return false;
 		Minecraft mc = Minecraft.getInstance();
 		parkedWithWorld = LanWorld.hosting();
 		return parkToMenu(mc, session);
@@ -472,7 +476,17 @@ public final class SessionManager {
 		if (player != null) BackgroundWatch.watchDeath(session, player);
 	}
 
+	public static boolean warnIfRecording() {
+		if (!FlashbackCompat.recording()) return false;
+		Notifications.push(Notifications.Kind.WARN, L10n.t("twinly.notify.flashback"), L10n.t("twinly.notify.flashback_sub"));
+		return true;
+	}
+
 	public static boolean switchTo(Session target) {
+		return changeSession(target, false);
+	}
+
+	private static boolean changeSession(Session target, boolean recoveringHost) {
 		Minecraft mc = Minecraft.getInstance();
 		if (current != null || foregroundLogin != null || target == active || target.closed) return false;
 		if (target.ctx.player == null || target.ctx.level == null || target.ctx.gameMode == null) return false;
@@ -481,6 +495,8 @@ public final class SessionManager {
 			return false;
 		}
 
+		// A forced disconnect must still restore the integrated owner. Menu activation has no old world.
+		if (!recoveringHost && active != null && warnIfRecording()) return false;
 		int trace = SwitchDiagnostics.beginSwitch();
 		Session prev = active;
 		if (trace != 0) {
@@ -660,6 +676,7 @@ public final class SessionManager {
 	}
 
 	private static void markClosed(Session s, Component reason) {
+		JourneyCache.forget(s.id);
 		s.closed = true;
 		s.disconnectReason = reason;
 	}
@@ -670,7 +687,7 @@ public final class SessionManager {
 		if (s == active && !LanWorld.isHost(s) && LanWorld.hosting() && Minecraft.getInstance().isRunning()) {
 			// A LAN guest disconnect or an unrelated server kick must not stop the owner.
 			Session host = LanWorld.host();
-			if (host != null) switchTo(host);
+			if (host != null) changeSession(host, true);
 		}
 		markClosed(s, reason);
 		SessionAlerts.disconnected(s, reason);

@@ -227,6 +227,8 @@
 	"twinly.notify.sent": "Отправлено",
 	"twinly.notify.profile_saved": "Профиль сохранён",
 	"twinly.notify.and_more": "и ещё %s",
+	"twinly.notify.flashback": "Запись Flashback",
+	"twinly.notify.flashback_sub": "Сначала завершите запись в Flashback. Паузы недостаточно.",
 	"twinly.notify.leave_singleplayer": "Сессия сейчас недоступна",
 	"twinly.notify.leave_singleplayer_sub": "Дождитесь загрузки мира или проверьте, открыт ли он для локальной сети.",
 	"twinly.notify.nowhere_to_switch": "Некуда переключаться",

@@ -1,6 +1,7 @@
 package dev.twinly.mixin;
 
 import dev.twinly.L10n;
+import dev.twinly.compat.FlashbackCompat;
 import dev.twinly.session.LanWorld;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionEndpoint;
@@ -38,6 +39,8 @@ abstract class ConnectScreenMixin {
 		}
 		ci.cancel();
 		if (!existing.isActive() && !SessionManager.switchTo(existing)) {
+			// A protected switch already explained why it was refused. Keep the current screen.
+			if (SessionManager.active() != null && existing.isPlayable() && FlashbackCompat.recording()) return;
 			mc.gui.setScreen(new HubScreen(parent, HubScreen.Tab.SESSIONS));
 			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.error.already_online", existing.name(), data.ip),
 				existing.status().label());

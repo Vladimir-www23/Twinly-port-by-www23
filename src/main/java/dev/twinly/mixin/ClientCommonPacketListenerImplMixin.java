@@ -1,5 +1,6 @@
 package dev.twinly.mixin;
 
+import dev.twinly.compat.JourneyCache;
 import dev.twinly.L10n;
 import dev.twinly.session.LanWorld;
 import dev.twinly.session.ServerPacks;
@@ -10,6 +11,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import org.jspecify.annotations.Nullable;
 import dev.twinly.session.SessionManager;
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
+import net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket;
@@ -31,8 +33,10 @@ public abstract class ClientCommonPacketListenerImplMixin {
 	 * A session cannot do that on behalf of an unrelated integrated owner. */
 	@Inject(method = "handleTransfer", at = @At("HEAD"), cancellable = true)
 	private void twinly$protectLocalWorld(ClientboundTransferPacket packet, CallbackInfo ci) {
-		if (!Minecraft.getInstance().isSameThread() || !LanWorld.hosting()) return;
+		if (!Minecraft.getInstance().isSameThread()) return;
 		Session session = SessionManager.byConnection(connection);
+		if (session != null) JourneyCache.forget(session.id);
+		if (!LanWorld.hosting()) return;
 		if (session == null || LanWorld.isHost(session)) return;
 		connection.disconnect(L10n.c("twinly.mixed.transfer"));
 		ci.cancel();
@@ -44,6 +48,10 @@ public abstract class ClientCommonPacketListenerImplMixin {
 			ci.cancel();
 			return;
 		}
+		// ClientConfigurationPacketListenerImpl invokes this superclass after its own hook
+		// has accounted for the disconnect. A second call would mistake the active session
+		// for a stale one and cancel vanilla's transition out of ServerReconfigScreen.
+		if ((Object) this instanceof ClientConfigurationPacketListenerImpl) return;
 		Session session = SessionManager.byConnection(this.connection);
 		if (session != null && SessionManager.onDisconnected(session, details.reason())) ci.cancel();
 	}

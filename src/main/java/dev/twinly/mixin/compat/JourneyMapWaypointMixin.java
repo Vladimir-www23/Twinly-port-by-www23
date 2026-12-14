@@ -1,5 +1,6 @@
 package dev.twinly.mixin.compat;
 
+import dev.twinly.compat.JourneyCache;
 import dev.twinly.compat.WaypointNbt;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -21,7 +22,7 @@ public abstract class JourneyMapWaypointMixin {
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/nbt/NbtIo;read(Ljava/nio/file/Path;)Lnet/minecraft/nbt/CompoundTag;"),
 		require = 0)
 	private @Nullable CompoundTag twinly$readWaypointData(Path path) throws IOException {
-		return WaypointNbt.read(path);
+		return JourneyCache.read(path);
 	}
 
 	@Redirect(method = "verifyFile(Ljava/io/File;)Z",

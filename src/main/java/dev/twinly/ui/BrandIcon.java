@@ -74,16 +74,7 @@ public final class BrandIcon {
 			Math.clamp(top, 5, Math.max(5, height - textHeight - 5)));
 	}
 
-	public static Button parkButton(int x, int y, Component label, Runnable action) {
-		return new IconButton(x, y, label, action) {
-			@Override
-			protected void drawMark(GuiGraphicsExtractor graphics) {
-				Gfx.icon(graphics, Icon.HOME, 16, getX() + 12, getY() + 12, Theme.ACCENT_HI);
-			}
-		};
-	}
-
-	private static class IconButton extends Button {
+	private static final class IconButton extends Button {
 		private IconButton(int x, int y, Component label, Runnable action) {
 			super(x, y, 24, 24, label, button -> action.run(), DEFAULT_NARRATION);
 			setTooltip(Tooltip.create(label));
@@ -92,10 +83,6 @@ public final class BrandIcon {
 		@Override
 		protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			Gfx.round(graphics, getX(), getY(), getWidth(), getHeight(), 6, Theme.PANEL);
-			drawMark(graphics);
-		}
-
-		protected void drawMark(GuiGraphicsExtractor graphics) {
 			// Trim only transparent padding from the mask to fill 76% of the tile, not the hitbox.
 			draw(graphics, getX() + 2, getY() + 2, 20, 4);
 		}

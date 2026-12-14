@@ -4,6 +4,7 @@ import dev.twinly.TwinlyClient;
 import dev.twinly.L10n;
 import dev.twinly.account.Account;
 import dev.twinly.account.AccountAuth;
+import dev.twinly.compat.FlashbackCompat;
 import dev.twinly.ui.Notifications;
 import java.net.InetSocketAddress;
 import java.util.Optional;
@@ -65,6 +66,7 @@ public final class SessionConnector {
 			return L10n.t("twinly.error.already_online", account.name, server.ip);
 		}
 
+		if (FlashbackCompat.recording()) return L10n.t("twinly.notify.flashback_sub");
 		User placeholder = new User(account.name, account.uuid, "0", Optional.empty(), Optional.empty());
 		ServerData data = serverCopy(server, address);
 		Session session = SessionManager.create(account, placeholder, ProfileKeyPairManager.EMPTY_KEY_MANAGER, data, true);
@@ -87,6 +89,7 @@ public final class SessionConnector {
 		Minecraft mc = Minecraft.getInstance();
 		if (LanWorld.hosting()) return L10n.t("twinly.error.multiplayer_only");
 		if (isForegroundBusy()) return L10n.t("twinly.error.foreground_busy");
+		if (FlashbackCompat.recording()) return L10n.t("twinly.notify.flashback_sub");
 		String address = server.ip.strip();
 		if (!ServerAddress.isValidAddress(address)) return L10n.t("twinly.error.server_not_found", address);
 		SessionEndpoint endpoint = SessionEndpoint.of(address);
@@ -108,6 +111,7 @@ public final class SessionConnector {
 					Notifications.push(Notifications.Kind.WARN, L10n.t("twinly.error.already_online", account.name, address), "");
 					return;
 				}
+				if (SessionManager.warnIfRecording()) return;
 				if (LanWorld.hosting() || (mc.level != null && !SessionManager.parkActive())) {
 					Notifications.push(Notifications.Kind.WARN, L10n.t("twinly.error.foreground_park"), "");
 					return;
@@ -177,11 +181,21 @@ public final class SessionConnector {
 			}
 
 			session.statusMessage = L10n.c("twinly.connect.connecting");
+			// Authentication or DNS can outlive the original click. Recheck before starting login.
+			if (FlashbackCompat.recording()) {
+				mc.execute(() -> SessionManager.onConnectFailed(session, L10n.t("twinly.notify.flashback_sub")));
+				return;
+			}
 			Connection connection = new Connection(PacketFlow.CLIENTBOUND);
 			Connection.connect(inet, EventLoopGroupHolder.remote(mc.options.useNativeTransport()), connection).syncUninterruptibly();
 			if (session.closed || (world != null && !mc.submit(() -> world.equals(LanWorld.current())).join())) {
 				connection.disconnect(L10n.c("twinly.disconnect.cancelled"));
 				if (!session.closed) mc.execute(() -> SessionManager.onConnectFailed(session, L10n.t("twinly.lan.expired")));
+				return;
+			}
+			if (FlashbackCompat.recording()) {
+				connection.disconnect(L10n.c("twinly.disconnect.cancelled"));
+				mc.execute(() -> SessionManager.onConnectFailed(session, L10n.t("twinly.notify.flashback_sub")));
 				return;
 			}
 			session.connection = connection;

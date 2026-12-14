@@ -227,6 +227,8 @@
 	"twinly.notify.sent": "Sent",
 	"twinly.notify.profile_saved": "Profile saved",
 	"twinly.notify.and_more": "and %s more",
+	"twinly.notify.flashback": "Flashback recording",
+	"twinly.notify.flashback_sub": "Finish recording in Flashback first. Pausing is not enough.",
 	"twinly.notify.leave_singleplayer": "Session unavailable",
 	"twinly.notify.leave_singleplayer_sub": "Wait for the world to load or check that it is open to LAN.",
 	"twinly.notify.nowhere_to_switch": "Nowhere to switch",

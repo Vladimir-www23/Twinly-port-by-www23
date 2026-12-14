@@ -102,6 +102,7 @@ public final class LaunchProfiles {
 
 	/** Connects accounts in a manually selected profile. */
 	public static int launch(Profile p) {
+		if (SessionManager.warnIfRecording()) return 0;
 		int started = 0, missing = 0;
 		for (Entry e : p.entries) {
 			Account account = AccountStore.byId(e.accountId);

@@ -23,6 +23,55 @@ public final class WaypointNbtCheck {
 		}
 	}
 
+	private static void cacheChecks(Path path, CompoundTag data) throws IOException {
+		Object listener = new Object(), level = new Object();
+		var a = JourneyCache.scopeFor(1, listener, level, "overworld");
+		var b = JourneyCache.scopeFor(2, listener, level, "overworld");
+		check(a != b && a == JourneyCache.scopeFor(1, listener, level, "overworld"), "owner scope");
+		try {
+			var first = a.read(path);
+			check(data.equals(first), "cold read");
+			first.putInt("edited", 1);
+			var second = a.read(path);
+			check(data.equals(second), "alias from cold read");
+			second.putInt("edited", 2);
+			check(data.equals(a.read(path)), "alias from warm read");
+			check(data.equals(b.read(path)), "second owner read");
+			var stamp = Files.getLastModifiedTime(path);
+			long size = Files.size(path);
+			CompoundTag changed = data.copy();
+			changed.getCompoundOrEmpty("id-0").putInt("x", 1401);
+			NbtIo.write(changed, path);
+			Files.setLastModifiedTime(path, stamp);
+			check(Files.size(path) == size && !data.equals(changed), "same-size test fixture");
+			check(changed.equals(a.read(path)) && changed.equals(b.read(path)), "same-size, same-time edit");
+			JourneyCache.worldIdChanged();
+			var mapped = JourneyCache.scopeFor(1, listener, level, "overworld");
+			check(mapped != a && changed.equals(mapped.read(path)), "late JourneyMap World ID");
+			check(mapped != JourneyCache.scopeFor(1, listener, level, "nether"), "dimension change");
+			check(!mapped.matches(listener, new Object(), "overworld"), "vanilla level change");
+			check(!mapped.matches(new Object(), level, "overworld"), "connection change");
+			Files.delete(path);
+			check(mapped.read(path) == null, "deleted file");
+			Files.write(path, new byte[] {3, 0, 0, 0, 0, 0, 0});
+			try {
+				mapped.read(path);
+				throw new AssertionError("corrupt file accepted");
+			} catch (IOException | RuntimeException expected) {
+				check(expected.getClass() == failure(path, false), "corruption error mismatch");
+			}
+			CompoundTag large = new CompoundTag();
+			large.putByteArray("blob", new byte[512 * 1024]);
+			NbtIo.write(large, path);
+			check(large.equals(mapped.read(path)), "oversize fallback");
+			NbtIo.write(data, path);
+		} finally {
+			JourneyCache.forget(1);
+			JourneyCache.forget(2);
+		}
+	}
+
+
 	public static void main(String[] args) throws IOException {
 		Path folder = Files.createTempDirectory("twinly-waypoint-test");
 		Path path = folder.resolve("waypoints.dat");
@@ -40,6 +89,7 @@ public final class WaypointNbtCheck {
 			byte[] bytes = Files.readAllBytes(path);
 			check(data.equals(NbtIo.read(path)) && data.equals(WaypointNbt.read(path)), "NBT mismatch");
 			check(Arrays.equals(bytes, Files.readAllBytes(path)), "read modified file");
+			cacheChecks(path, data);
 			data.putString("update", "new version");
 			NbtIo.write(data, path);
 			check(data.equals(WaypointNbt.read(path)), "verification used stale data");

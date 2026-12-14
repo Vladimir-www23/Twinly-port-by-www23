@@ -1,5 +1,6 @@
 package dev.twinly.session;
 
+import dev.twinly.compat.JourneyCache;
 import dev.twinly.diagnostics.SwitchDiagnostics;
 import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
 import dev.twinly.TwinlyClient;
@@ -201,6 +202,9 @@ public final class ChunkDeferral {
 	/** New world (login, respawn, reconfiguration): what was kept belongs to the old one. */
 	public static void onNewWorld() {
 		Session s = target();
-		if (s != null) s.deferred.clear();
+		if (s != null) {
+			JourneyCache.forget(s.id);
+			s.deferred.clear();
+		}
 	}
 }

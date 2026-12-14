@@ -129,6 +129,7 @@ final class HubConnectModal implements HubModal {
 		if (SessionConnector.isForegroundBusy()) return;
 		ServerData target = target();
 		if (target == null || chosen.isEmpty() || (lan != null && chosen.size() != 1)) return;
+		if (SessionManager.warnIfRecording()) return;
 		int started = 0;
 		for (Account a : candidates(target)) {
 			if (!chosen.contains(a.id)) continue;
@@ -148,7 +149,7 @@ final class HubConnectModal implements HubModal {
 		ServerData target = target();
 		if (target == null) return;
 		List<Account> selected = candidates(target).stream().filter(a -> chosen.contains(a.id)).toList();
-		if (selected.size() != 1) return;
+		if (selected.size() != 1 || SessionManager.warnIfRecording()) return;
 		Account account = selected.getFirst();
 		String error = SessionConnector.connectForeground(account, target,
 			new HubScreen(new TitleScreen(), HubScreen.Tab.SESSIONS),
