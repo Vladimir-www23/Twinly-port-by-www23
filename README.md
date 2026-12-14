@@ -1,87 +1,80 @@
 <p align="center">
-  <img src="src/main/resources/assets/twinly/icon_menu.png" width="90" height="90" alt="Twinly">
+  <img src="src/main/resources/assets/twinly/icon_menu.png" width="84" height="84" alt="Twinly">
 </p>
 
 <h1 align="center">twinly by www23</h1>
 
-<p align="center"><strong>Несколько сессий Minecraft в одном окне</strong><br>
-Twinly 1.4.0 · Minecraft Java 26.3 · Fabric · Только на клиенте</p>
+<p align="center"><b>Сервер и одиночный мир в одном окне Minecraft</b><br>
+<a href="https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.0/twinly-1.4.0.jar">Скачать Twinly 1.4.0 (.jar)</a> · <a href="#start">Установка</a> · Minecraft Java 26.3 / Fabric</p>
 
-Строите склад на сервере и хотите сначала проверить сортировку в креативе? Откройте одиночный мир **на том же аккаунте**. Персонаж останется на сервере. Когда схема заработает, вернитесь к нему без переподключения. Второй экземпляр Minecraft запускать не нужно.
+Оставьте персонажа на сервере и откройте одиночный мир **на том же аккаунте**. Можно проверить постройку в креативе и вернуться без переподключения. Вторая копия Minecraft не нужна.
 
-![Две сессии в Twinly: активный аккаунт и аккаунт в фоне](docs/overview/sessions.jpg)
+![Один аккаунт в двух сессиях: сервер на экране, одиночный мир в фоне](docs/overview/server-and-solo.jpg)
 
-## Два аккаунта и голосовой чат
+## Аккаунты и голос
 
-Переключайтесь между подключёнными аккаунтами по клику или через <kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>9</kbd>. У каждого свой чат и инвентарь. Нажмите на домик в строке активной серверной сессии, чтобы вернуться в главное меню и остаться на сервере.
+Откройте «Сессии» и переключайтесь по клику или через <kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>9</kbd>. Домик возвращает в главное меню, оставляя серверную сессию онлайн. Для игры двумя аккаунтами в **одном** одиночном мире откройте его для LAN.
 
-Twinly сохраняет соединение с **Simple Voice Chat**, но у фонового персонажа отключает микрофон и звук. Если оба персонажа стоят рядом, голос собеседника не дублируется. При переключении обратно вернутся прежние настройки. Если вы сами выключили микрофон, он не включится без вашего участия.
-
-## Чат и инвентарь без переключения
-
-Допустим, вы проверяете сортировку в одиночном мире, а на сервере пришёл запрос на телепортацию. Откройте чат серверного персонажа и нажмите «Принять». Там же можно посмотреть подсказки, написать сообщение или выполнить команду от его имени.
-
-Чтобы проверить, хватит ли материалов на стройку, разверните строку персонажа. В его инвентаре можно переложить вещи, сменить экипировку или скрафтить предмет в сетке 2×2.
-
-Нажмите ПКМ по шалкеру, чтобы увидеть все 27 слотов. Ставить ящик на землю или устанавливать мод на предпросмотр не нужно. Менять содержимое шалкера в этом окне нельзя.
-
-| Инвентарь и крафт 2×2 | Содержимое шалкера |
+| Активный и фоновый аккаунты | Профили лаунчера, Microsoft и офлайн |
 | :---: | :---: |
-| ![Инвентарь аккаунта в меню Twinly](docs/overview/inventory.jpg) | ![Предпросмотр содержимого шалкера](docs/overview/shulker.jpg) |
+| ![Список активных сессий Twinly](docs/overview/sessions.jpg) | ![Управление аккаунтами](docs/overview/accounts.jpg) |
 
-### Совместимость с привычными модами
+**Simple Voice Chat** остаётся подключённым: Twinly выключает микрофон и звук в фоне, а при возврате восстанавливает прежние настройки.
 
-Если у вас установлен **Mouse Tweaks**, в инвентаре Twinly можно переносить предметы колёсиком. С **Inventory Essentials** по умолчанию работает <kbd>Ctrl</kbd> + ЛКМ для переноса по одному предмету. **Simple Shulker Preview** добавляет на иконку шалкера значок содержимого и полоску заполнения. В чате сохраняются метки времени **Chat Patches**.
+| Голос у фонового персонажа выключен | Панель аккаунтов поверх игры |
+| :---: | :---: |
+| ![Значок выключенного звука рядом с фоновым персонажем](docs/overview/voice.jpg) | ![Пинг и ЦП двух аккаунтов](docs/overview/hud.jpg) |
+
+## Чат, инвентарь и шалкеры
+
+Из «Сессий» можно принять телепортацию, написать в чат другого персонажа, переложить вещи или скрафтить предмет в сетке 2×2. ПКМ по шалкеру показывает содержимое даже без отдельного мода. Просмотр не меняет предметы внутри.
+
+| Чат с подсказкой «Принять» | Инвентарь и крафт 2×2 |
+| :---: | :---: |
+| ![Чат фонового аккаунта](docs/overview/chat.jpg) | ![Инвентарь и экипировка в Twinly](docs/overview/inventory.jpg) |
+
+![Все слоты шалкера видны в окне предпросмотра](docs/overview/shulker.jpg)
+
+С **Mouse Tweaks** работает перенос колёсиком, с **Inventory Essentials** можно переносить предметы по одному. **Simple Shulker Preview** добавляет значок содержимого и полоску заполнения. Для **Chat Patches** сохраняются метки времени.
+
+## Оформление и настройки
+
+Выберите тему или задайте свои цвета. Положение, масштаб и длительность уведомлений можно настроить на живом примере. В **Mod Menu** есть прямой вход в настройки Twinly.
+
+| Масштаб меню и панели | Уведомление с предпросмотром |
+| :---: | :---: |
+| ![Настройки оформления Twinly](docs/overview/settings.png) | ![Редактор уведомлений: положение, масштаб и время показа](docs/overview/notifications.jpg) |
+
+| Готовые темы | Своя палитра |
+| :---: | :---: |
+| ![Список стандартных тем](docs/overview/themes.png) | ![Палитра с HEX-кодом](docs/overview/theme-editor.png) |
+
+| Горячие клавиши и показатели | Запись переключений и экспорт CSV |
+| :---: | :---: |
+| ![Настройки переключения и выбора показателей](docs/overview/keys.jpg) | ![Вкладка диагностики Twinly](docs/overview/diagnostics.jpg) |
 
 <a id="start"></a>
-## Как начать
+## Установка
 
-1. Для Minecraft Java **26.3** нужны **Java 25**, [Fabric Loader](https://fabricmc.net/use/) **0.19.5+** и [Fabric API для 26.3](https://modrinth.com/mod/fabric-api). Положите `twinly-1.4.0.jar` в папку `mods` и перезапустите игру. Оставьте только один активный JAR Twinly. [Сборка из исходников](#build).
-2. Откройте Twinly клавишей <kbd>&#96;</kbd> (обычно <kbd>Ё</kbd>) или кнопкой с двумя карточками в меню паузы либо списке серверов. В «Аккаунтах» выберите профиль лаунчера или добавьте другой.
-3. В «Сессиях» нажмите «Подключить» для входа на сервер или «Одиночная игра», чтобы открыть своё сохранение. Чтобы закрыть только одиночный мир, выберите «Сохранить и выйти из мира» у его владельца.
+1. Нужны Minecraft Java **26.3**, **Java 25**, [Fabric Loader](https://fabricmc.net/use/) **0.19.5+** и [Fabric API для 26.3](https://modrinth.com/mod/fabric-api).
+2. Положите `twinly-1.4.0.jar` в папку `mods`, уберите старый активный JAR Twinly и перезапустите игру.
+3. Нажмите <kbd>&#96;</kbd> (обычно <kbd>Ё</kbd>) или кнопку с двумя карточками в паузе либо списке серверов. Выберите профиль в «Аккаунтах» и зайдите в мир или на сервер через «Сессии».
 
-Чтобы держать сервер и одиночный мир открытыми одновременно, LAN не нужен. А чтобы зайти вторым аккаунтом **в тот же мир**, откройте его для локальной сети и нажмите «Подключить второй аккаунт». Учитывайте правила своего сервера о дополнительных аккаунтах и бездействии.
-
-## Настройка интерфейса
-
-В настройках можно сменить тему, переназначить клавиши и выбрать, что показывать на панели аккаунтов. Например, оставить только пинг и загрузку ЦП. У меню, панели и уведомлений отдельный масштаб. Уведомление можно перетащить в нужное место и сразу увидеть, как оно будет выглядеть. **Mod Menu** открывает настройки Twinly из списка модов, но для работы Twinly не требуется.
-
-| Панель аккаунтов в игре | Настройка уведомлений с предпросмотром |
-| :---: | :---: |
-| ![Игровая панель двух аккаунтов](docs/hud.png) | ![Положение, масштаб и время показа уведомления](docs/notifications.png) |
+Twinly ставится только на клиент. Учитывайте правила сервера о дополнительных аккаунтах.
 
 <details>
-<summary>Палитра, горячие клавиши и диагностика</summary>
+<summary>Сборка из исходников и ошибки / Build and issues</summary>
 
-![Цветовая палитра Twinly](docs/settings.png)
-
-![Переключение и выбор показателей для панели аккаунтов](docs/overview/keys.jpg)
-
-Если при переключении игра подвисает, запишите время отрисовки кадров до и после переключения в «Диагностике». Запись можно сохранить в CSV. Запись по умолчанию выключена, данные никуда не отправляются.
-
-</details>
-
-<a id="build"></a>
-
-<details>
-<summary>Сборка из исходников и сообщения об ошибках</summary>
-
-Нужен **JDK 25**. В корне проекта выполните `./gradlew build` в Linux/macOS или `.\gradlew.bat build` в Windows. Готовый файл: `build/libs/twinly-1.4.0.jar`.
-
-В [сообщении об ошибке](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues) укажите версии игры и модов, а также шаги, на которых возникает ошибка. Не публикуйте папку `twinly`, коды авторизации и данные входа.
+Нужен JDK 25: `./gradlew build` (Linux/macOS) или `.\gradlew.bat build` (Windows). Файл: `build/libs/twinly-1.4.0.jar`. О проблемах можно написать в [Issues](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues). Не публикуйте папку `twinly` и данные входа.
 
 </details>
 
 <a id="english"></a>
 
 <details>
-<summary>English overview</summary>
+<summary>English</summary>
 
-Twinly keeps several Minecraft sessions in one client. Leave the same account connected to a server while testing a build in a private single-player world. Switch back without reconnecting. Use the session list or **Alt + 1–9** to switch; access each player's chat, inventory, 2×2 crafting grid and built-in read-only shulker preview from the hub.
-
-**Simple Voice Chat** stays connected in the background while Twinly mutes the session's mic and audio. Returning to that session restores its previous voice settings. Twinly also supports specific inventory gestures from **Mouse Tweaks** and **Inventory Essentials**, the **Simple Shulker Preview** icon overlay and **Chat Patches** timestamps.
-
-Requires **Minecraft Java 26.3**, **Java 25**, **Fabric Loader 0.19.5+** and **Fabric API** for 26.3. Put the JAR in your client's `mods` folder, restart the game and press the grave accent key to open Twinly. [Build from source](#build). Follow your server's rules on multiple accounts.
+Use the same account on a server and in a private single-player world at the same time. Twinly lets you switch between sessions, mute background Simple Voice Chat, and access chat, inventory, crafting, and shulker previews from one client. Requires Minecraft Java 26.3, Java 25, Fabric Loader 0.19.5+, and Fabric API. Put the JAR in `mods` and open Twinly with the grave accent key.
 
 </details>
 
