@@ -4,26 +4,30 @@
 
 <h1 align="center">twinly by www23</h1>
 
-<p align="center"><b>Сервер и одиночный мир в одном окне Minecraft</b><br>
+<p align="center"><b>Два аккаунта на одном сервере в одном клиенте Minecraft</b><br>
 <a href="https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.0/twinly-1.4.0.jar">Скачать Twinly 1.4.0 (.jar)</a> · <a href="#start">Установка</a> · Minecraft Java 26.3 / Fabric</p>
 
-Оставьте персонажа на сервере и откройте одиночный мир **на том же аккаунте**. Можно проверить постройку в креативе и вернуться без переподключения. Вторая копия Minecraft не нужна.
+Подключите основной аккаунт и твинка к одному серверу в одном клиенте Minecraft. Играйте за любого из них, а второй останется онлайн: можно, например, передать ему вещи и тут же переключиться обратно. Запускать вторую копию игры или заново заходить на сервер не нужно.
 
-![Один аккаунт в двух сессиях: сервер на экране, одиночный мир в фоне](docs/overview/server-and-solo.jpg)
+![Два аккаунта на одном сервере: основной на экране, твинк остаётся в фоне](docs/overview/sessions.jpg)
 
 ## Аккаунты и голос
 
 Откройте «Сессии» и переключайтесь по клику или через <kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>9</kbd>. Домик возвращает в главное меню, оставляя серверную сессию онлайн. Для игры двумя аккаунтами в **одном** одиночном мире откройте его для LAN.
 
-| Активный и фоновый аккаунты | Профили лаунчера, Microsoft и офлайн |
-| :---: | :---: |
-| ![Список активных сессий Twinly](docs/overview/sessions.jpg) | ![Управление аккаунтами](docs/overview/accounts.jpg) |
+Можно оставить персонажа на сервере и открыть одиночный мир на том же аккаунте. Например, проверить постройку в креативе и вернуться на сервер без переподключения.
 
-**Simple Voice Chat** остаётся подключённым: Twinly выключает микрофон и звук в фоне, а при возврате восстанавливает прежние настройки.
-
-| Голос у фонового персонажа выключен | Панель аккаунтов поверх игры |
+| Сервер и одиночный мир на одном аккаунте | Профили лаунчера, Microsoft и офлайн |
 | :---: | :---: |
-| ![Значок выключенного звука рядом с фоновым персонажем](docs/overview/voice.jpg) | ![Пинг и ЦП двух аккаунтов](docs/overview/hud.jpg) |
+| ![Один аккаунт в двух сессиях: сервер на экране, одиночный мир в фоне](docs/overview/server-and-solo.jpg) | ![Управление аккаунтами](docs/overview/accounts.jpg) |
+
+На первом кадре твинк остаётся онлайн и виден на панели, хотя вы играете за основной аккаунт. **Simple Voice Chat** держит соединение, но выключает микрофон и звук фонового персонажа. При возврате восстанавливаются прежние настройки.
+
+На втором кадре панель показана крупнее. Её можно перенести, изменить масштаб и выравнивание, например растянуть по ширине. Вы сами выбираете, какие данные видеть, например пинг и загрузку ЦП.
+
+| Твинк онлайн, голос в фоне выключен | Панель аккаунтов крупным планом |
+| :---: | :---: |
+| ![Панель двух аккаунтов и значок выключенного голоса у фонового персонажа](docs/overview/voice.jpg) | [![Панель с пингом и ЦП двух аккаунтов](docs/overview/hud-detail.jpg)](docs/overview/hud.jpg) |
 
 ## Чат, инвентарь и шалкеры
 
@@ -72,7 +76,7 @@ Twinly ставится только на клиент. Учитывайте п�
 <details>
 <summary>English</summary>
 
-Use the same account on a server and in a private single-player world at the same time. Twinly lets you switch between sessions, mute background Simple Voice Chat, and access chat, inventory, crafting, and shulker previews from one client. Requires Minecraft Java 26.3, Java 25, Fabric Loader 0.19.5+, and Fabric API. Put the JAR in `mods` and open Twinly with the grave accent key.
+Play two accounts on the same server in one Minecraft client and switch between them without reconnecting. You can also keep the same account on a server while playing in a private single-player world. Access chat, inventory, crafting, and shulker previews from the hub. Twinly keeps Simple Voice Chat connected but mutes the background session. Requires Minecraft Java 26.3, Java 25, Fabric Loader 0.19.5+, and Fabric API. Put the JAR in `mods` and open Twinly with the grave accent key.
 
 </details>
 
