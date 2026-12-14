@@ -298,7 +298,12 @@ public abstract class TwinlyScreen extends Screen {
 	}
 
 	protected int buttonWidth(String label, int icon) {
-		return buttonWidth(label) + (icon != 0 ? 12 : 0);
+		return buttonWidth(label) + buttonIconSpan(label, icon);
+	}
+
+	// The gap belongs between an icon and its label, never beside a compact icon.
+	private static int buttonIconSpan(String label, int icon) {
+		return icon == 0 ? 0 : label.isEmpty() ? 8 : 12;
 	}
 
 	protected void button(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, Style style, Runnable action) {
@@ -324,13 +329,14 @@ public abstract class TwinlyScreen extends Screen {
 		}
 		if (!enabled) text = Theme.TEXT_MUTED;
 		Gfx.round(g, x, y, w, h, 5, fill);
-		float lw = Gfx.width(label, Gfx.S, 8) + (icon != 0 ? 12 : 0);
+		int iconSpan = buttonIconSpan(label, icon);
+		float lw = Gfx.width(label, Gfx.S, 8) + iconSpan;
 		float lx = x + (w - lw) / 2f;
 		if (icon != 0) {
 			Gfx.icon(g, icon, 8, lx + 4, y + h / 2f, text);
-			lx += 12;
+			lx += iconSpan;
 		}
-		Gfx.textMid(g, label, Gfx.S, 8, lx, y + h / 2f, text);
+		if (!label.isEmpty()) Gfx.textMid(g, label, Gfx.S, 8, lx, y + h / 2f, text);
 		if (enabled) hit(x, y, w, h, action);
 	}
 
@@ -348,10 +354,13 @@ public abstract class TwinlyScreen extends Screen {
 		hit(x, y, size, size, action);
 	}
 
-	protected void toggleSwitch(GuiGraphicsExtractor g, String key, int x, int y, boolean on) {
+	protected void toggleSwitch(GuiGraphicsExtractor g, String key, int x, float mid, boolean on) {
 		float t = anim.to("tg:" + key, on ? 1f : 0f, 16f);
-		Gfx.round(g, x, y, 20, 11, 5.5f, ARGB.srgbLerp(t, Theme.TRACK, Theme.ACCENT));
-		Gfx.circle(g, x + 5.5f + t * 9, y + 5.5f, 4, ARGB.srgbLerp(t, 0xFF8C8C9C, 0xFFFFFFFF));
+		// Round the radius once so the track and thumb share the row's centre at odd scales.
+		int scale = Gfx.scale();
+		float radius = Math.round(5.5f * scale) / (float) scale;
+		Gfx.round(g, x, mid - radius, 20, radius * 2, radius, ARGB.srgbLerp(t, Theme.TRACK, Theme.ACCENT));
+		Gfx.circle(g, x + radius + t * (20 - radius * 2), mid, 4, ARGB.srgbLerp(t, 0xFF8C8C9C, 0xFFFFFFFF));
 	}
 
 	/** Segmented control; returns its width. Calls pick with the chosen index. */

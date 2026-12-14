@@ -422,7 +422,6 @@
 	"twinly.diag.window": "Включи запись, подожди 2 секунды и переключи аккаунт. Сохраняются кадры за 2 секунды до и после переключения.",
 	"twinly.diag.signals": "В логе: время каждого кадра, чанки, отрисовка, ресурспаки и сборка мусора Java.",
 	"twinly.diag.last": "Последнее переключение",
-	"twinly.diag.count": "В памяти: %s из 8",
 	"twinly.diag.waiting": "Запись включена. Ожидается переключение аккаунта.",
 	"twinly.diag.start": "Запись выключена. Данных пока нет.",
 	"twinly.diag.pending": "Идёт запись кадров после переключения. Экспорт станет доступен через 2 секунды.",
@@ -440,7 +439,7 @@
 	"twinly.lan.expired": "Мир больше не доступен по сети",
 	"twinly.lan.no_accounts": "Нет свободных аккаунтов",
 	"twinly.lan.add": "Добавьте другой аккаунт ниже",
-	"twinly.lan.save_quit": "Сохранить мир и выйти",
+	"twinly.lan.save_quit": "Сохранить и выйти из мира",
 
 	"twinly.inventory.preview": "ПКМ: открыть шалкер",
 	"twinly.inventory.drop": "%s: выбросить",
@@ -474,5 +473,13 @@
 	"twinly.palette.remove_named": "Удалить «%s»?",
 	"twinly.mixed.server": "На сервер",
 	"twinly.mixed.wait": "Дождитесь загрузки одиночного мира",
-	"twinly.mixed.transfer": "Сервер запросил переход. Подключитесь через «Сессии», чтобы сохранить одиночный мир."
+	"twinly.mixed.transfer": "Сервер запросил переход. Подключитесь через «Сессии», чтобы сохранить одиночный мир.",
+
+	"twinly.menu.open_hub": "Меню Твинли",
+	"twinly.notification.title": "Положение уведомлений",
+	"twinly.notification.drag": "Перетащи уведомление",
+	"twinly.notification.duration": "Время показа",
+	"twinly.notification.seconds": "%s с",
+	"twinly.notification.sample": "Предпросмотр",
+	"twinly.notification.body": "Так выглядит уведомление в игре. Перетащи его в удобное место."
 }

@@ -11,8 +11,9 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
+import org.joml.Vector2i;
 
-/** The transparent Mod Menu mark is also the mask for every in-game theme. */
+/** The transparent mark is the shared mask for every in-game theme. */
 public final class BrandIcon {
 	private static final int TEXTURE_SIZE = 128;
 	private static final Identifier ORIGINAL = Identifier.fromNamespaceAndPath("twinly", "icon_lime.png");
@@ -24,13 +25,17 @@ public final class BrandIcon {
 	private BrandIcon() {}
 
 	public static void draw(GuiGraphicsExtractor graphics, int x, int y, int size) {
+		draw(graphics, x, y, size, 0);
+	}
+
+	private static void draw(GuiGraphicsExtractor graphics, int x, int y, int size, int trim) {
 		if (texture == null || currentStart != Theme.logoStart || currentEnd != Theme.logoEnd) {
 			currentStart = Theme.logoStart;
 			currentEnd = Theme.logoEnd;
 			texture = createTexture(currentStart, currentEnd);
 		}
-		graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0,
-			size, size, TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_SIZE);
+		graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, trim, trim,
+			size, size, TEXTURE_SIZE - trim * 2, TEXTURE_SIZE - trim * 2, TEXTURE_SIZE, TEXTURE_SIZE);
 	}
 
 	private static Identifier createTexture(int start, int end) {
@@ -60,6 +65,15 @@ public final class BrandIcon {
 		return new IconButton(x, y, label, action);
 	}
 
+	// Anchor below and left of the pointer; at the screen edge, keep the tooltip on-screen.
+	static Vector2i tooltipPosition(int width, int height, int x, int y, int textWidth, int textHeight) {
+		int left = x - textWidth - 12;
+		int top = y + 12;
+		if (top + textHeight + 5 > height) top = y - textHeight - 12;
+		return new Vector2i(Math.clamp(left, 5, Math.max(5, width - textWidth - 5)),
+			Math.clamp(top, 5, Math.max(5, height - textHeight - 5)));
+	}
+
 	private static final class IconButton extends Button {
 		private IconButton(int x, int y, Component label, Runnable action) {
 			super(x, y, 24, 24, label, button -> action.run(), DEFAULT_NARRATION);
@@ -68,10 +82,20 @@ public final class BrandIcon {
 
 		@Override
 		protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-			if (isHoveredOrFocused()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), Theme.ACCENT_SOFT);
+			Gfx.round(graphics, getX(), getY(), getWidth(), getHeight(), 6, Theme.PANEL);
+			// Trim only transparent padding from the mask to fill 76% of the tile, not the hitbox.
+			draw(graphics, getX() + 2, getY() + 2, 20, 4);
+		}
+
+		@Override
+		protected void extractTooltipForNextRenderPass(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+			if (!isHovered()) {
+				super.extractTooltipForNextRenderPass(graphics, mouseX, mouseY);
+				return;
 			}
-			draw(graphics, getX() + 2, getY() + 2, 20);
+			Minecraft mc = Minecraft.getInstance();
+			graphics.setTooltipForNextFrame(mc.font, Tooltip.splitTooltip(mc, getMessage()),
+				BrandIcon::tooltipPosition, mouseX, Math.max(mouseY, getY() + getHeight() - 4), false);
 		}
 	}
 }

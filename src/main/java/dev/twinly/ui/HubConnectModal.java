@@ -168,8 +168,7 @@ final class HubConnectModal implements HubModal {
 		boolean selHover = lan == null && !dropdown && hub.hovered(ix, selY, iw, 22);
 		Gfx.panel(g, ix, selY, iw, 22, 5, selHover || dropdown ? Theme.CONTROL_HOVER : Theme.CONTROL, dropdown ? Theme.ACCENT : 0x14FFFFFF);
 		Gfx.icon(g, cur.data == null ? Icon.ADD : Icon.SERVER, 8, ix + 11, selY + 11, Theme.TEXT_DIM);
-		Gfx.textMid(g, Gfx.ellipsize(cur.title, Gfx.S, 8, iw * 0.55f), Gfx.S, 8, ix + 21, selY + 11, Theme.TEXT);
-		Gfx.textRight(g, Gfx.ellipsize(cur.subtitle, Gfx.R, 7, iw * 0.35f), Gfx.R, 7, ix + iw - 22, selY + 11, Theme.TEXT_MUTED);
+		HubScreen.nameAndAddress(g, cur.title, Gfx.S, cur.subtitle, ix + 21, ix + iw - 22, selY + 11);
 		if (lan == null) {
 			Gfx.icon(g, Icon.CHEVRON_DOWN, 8, ix + iw - 11, selY + 11, Theme.TEXT_DIM);
 			hub.hit(ix, selY, iw, 22, () -> dropdown = !dropdown);
@@ -272,8 +271,7 @@ final class HubConnectModal implements HubModal {
 				boolean hov = hub.hovered(ix + 3, ry, iw - 6, 22);
 				if (hov || i == selected) Gfx.round(g, ix + 3, ry, iw - 6, 22, 4, i == selected ? Theme.ACCENT_SOFT : 0x14FFFFFF);
 				Gfx.icon(g, o.data == null ? Icon.ADD : Icon.SERVER, 8, ix + 13, ry + 11, Theme.TEXT_DIM);
-				Gfx.textMid(g, Gfx.ellipsize(o.title, Gfx.S, 8, iw * 0.55f), Gfx.S, 8, ix + 23, ry + 11, Theme.TEXT);
-				Gfx.textRight(g, Gfx.ellipsize(o.subtitle, Gfx.R, 7, iw * 0.35f), Gfx.R, 7, ix + iw - 10, ry + 11, Theme.TEXT_MUTED);
+				HubScreen.nameAndAddress(g, o.title, Gfx.S, o.subtitle, ix + 23, ix + iw - 10, ry + 11);
 				int idx = i;
 				hub.hit(ix + 3, ry, iw - 6, 22, () -> {
 					selected = idx;

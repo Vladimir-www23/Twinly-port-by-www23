@@ -27,7 +27,7 @@ final class HubDiagnosticsTab {
 		Gfx.round(g, x, y, w, 26, 5, on ? Theme.ACCENT_SOFT : Theme.CONTROL);
 		Gfx.circle(g, x + 11, y + 13, 2.5f, on ? Theme.OK : Theme.TEXT_DIM);
 		Gfx.textMid(g, Gfx.ellipsize(t("record"), Gfx.S, 8, w - 56), Gfx.S, 8, x + 19, y + 13, Theme.TEXT);
-		hub.toggleSwitch(g, "switchTrace", x + w - 30, y + 8, on);
+		hub.toggleSwitch(g, "switchTrace", x + w - 30, y + 13, on);
 		hub.hit(x, y, w, 26, () -> SwitchDiagnostics.setEnabled(!on));
 		y += 38;
 		y += paragraph(g, t("window"), x, y, w, Theme.TEXT_DIM);
@@ -36,7 +36,6 @@ final class HubDiagnosticsTab {
 		Gfx.rect(g, x, y, w, 1f / Gfx.scale(), HubScreen.LINE);
 		y += 14;
 		Gfx.textMid(g, t("last"), Gfx.S, 8, x, y, Theme.TEXT);
-		Gfx.textRight(g, t("count", n), Gfx.R, 7, x + w, y, Theme.TEXT_DIM);
 		y += 16;
 		if (n == 0 || reading.pending()) {
 			y += paragraph(g, t(n == 0 ? (on ? "waiting" : "start") : "pending"), x, y, w, Theme.TEXT_DIM);

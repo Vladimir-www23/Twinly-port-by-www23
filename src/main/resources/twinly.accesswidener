@@ -41,3 +41,6 @@ accessible field net/minecraft/client/resources/server/DownloadedPackSource pack
 
 # Never route a background container action through another session.
 accessible field net/minecraft/client/multiplayer/MultiPlayerGameMode connection Lnet/minecraft/client/multiplayer/ClientPacketListener;
+
+# Keep vanilla metrics and fallback glyphs when rasterizing Inter at fractional zoom.
+accessible field net/minecraft/client/gui/Font provider Lnet/minecraft/client/gui/Font$Provider;

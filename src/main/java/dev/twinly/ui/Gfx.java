@@ -27,18 +27,19 @@ import net.minecraft.util.ARGB;
  *
  * <p>Minecraft samples glyph atlases with NEAREST filtering, so TTF text is only sharp when
  * the font is rasterized at the GUI scale and its baseline lands on a physical pixel. Twinly
- * ships one font definition per (face, size, GUI scale), see {@code tools/gen_fonts.py}.
+ * uses packaged fonts at integer scales and {@link PixelText} for intermediate zoom levels.
  */
 public final class Gfx {
 	private Gfx() {}
 
 	public enum Face {
-		REGULAR("r"), SEMIBOLD("s");
+		REGULAR("r", "inter_regular.ttf"), SEMIBOLD("s", "inter_semibold.ttf"), CODICON("i", "codicon.ttf");
 
-		final String key;
+		final String key, file;
 
-		Face(String key) {
+		Face(String key, String file) {
 			this.key = key;
+			this.file = file;
 		}
 	}
 
@@ -276,7 +277,8 @@ public final class Gfx {
 
 	/** Text with the top of its capitals at {@code y}. */
 	public static void text(GuiGraphicsExtractor g, String s, Face face, int size, float x, float y, int color) {
-		baseline(g, text(s, face, size), x, y + capHeight(size), color);
+		if (ARGB.alpha(color) < 4) return;
+		baseline(g, text(s, face, size), face, size, x, y + capHeight(size), color);
 	}
 
 	/** Text vertically centred on {@code cy}. */
@@ -292,23 +294,38 @@ public final class Gfx {
 		textMid(g, s, face, size, cx - width(s, face, size) / 2f, cy, color);
 	}
 
-	private static void baseline(GuiGraphicsExtractor g, Component c, float x, float baseline, int color) {
-		if (ARGB.alpha(color) < 4) return;
-		int gs = scale();
-		float px = Math.round(x * gs) / (float) gs;
-		float py = (Math.round(baseline * gs) - 7f * gs) / gs;
-		g.pose().pushMatrix();
-		g.pose().translate(px, py);
-		g.text(mcFont(), c, 0, 0, color, false);
-		g.pose().popMatrix();
+	private static void baseline(GuiGraphicsExtractor g, Component component, Face face, int size,
+			float x, float baseline, int color) {
+		var pose = g.pose();
+		int gui = mcScale();
+		float sx = pose.m00() * gui, sy = pose.m11() * gui;
+		if (!(sx > 0 && sy > 0) || Math.abs(sx - sy) > .0001f || pose.m01() != 0 || pose.m10() != 0) {
+			pose.pushMatrix();
+			try {
+				pose.translate(x, baseline - 7f);
+				g.text(mcFont(), component, 0, 0, color, false);
+			} finally {
+				pose.popMatrix();
+			}
+			return;
+		}
+		float px = PixelText.snap(x, sx, pose.m20() * gui);
+		float py = PixelText.snap(baseline, sy, pose.m21() * gui) - 7f;
+		pose.pushMatrix();
+		try {
+			pose.translate(px, py);
+			g.text(PixelText.forScale(face, size, sx), component, 0, 0, color, false);
+		} finally {
+			pose.popMatrix();
+		}
 	}
 
 	/** Codicon centred on (cx, cy). Sizes: 8, 10, 12. */
 	public static void icon(GuiGraphicsExtractor g, int codepoint, int size, float cx, float cy, int color) {
 		if (ARGB.alpha(color) < 4) return;
-		FontDescription f = fontId("i" + size + "_" + Math.min(6, scale()));
+		FontDescription f = font(Face.CODICON, size);
 		Component c = Component.literal(Character.toString(codepoint)).withStyle(st -> st.withFont(f));
-		baseline(g, c, cx - size / 2f, cy + size / 2f, color);
+		baseline(g, c, Face.CODICON, size, cx - size / 2f, cy + size / 2f, color);
 	}
 
 	// shapes

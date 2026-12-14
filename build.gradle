@@ -4,7 +4,7 @@ plugins {
 
 repositories {
 	mavenCentral()
-	// Only for compatibility runs (see "compat" below); never part of the mod jar.
+	// Optional Mod Menu API and compatibility runs; never part of the mod jar.
 	exclusiveContent {
 		forRepository { maven { url = "https://api.modrinth.com/maven" } }
 		filter { includeGroup "maven.modrinth" }
@@ -42,6 +42,14 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Optional integration. Offline builders can use -PtwinlyModMenuJar=/path/to/modmenu-21.0.0.jar.
+	def modMenuJar = providers.gradleProperty("twinlyModMenuJar").orNull
+	if (modMenuJar) {
+		compileOnly files(modMenuJar)
+	} else {
+		compileOnly("maven.modrinth:modmenu:21.0.0") { transitive = false }
+	}
 
 	if (compat) {
 		runtimeOnly "maven.modrinth:sodium:mc26.3-0.9.4-fabric"
@@ -95,6 +103,7 @@ def twinlyChecks = [
     checkSessionInfo: 'dev.twinly.ui.SessionInfoCheck',
     checkSwitchDiagnostics: 'dev.twinly.diagnostics.SwitchDiagnosticsCheck',
     checkPalette: 'dev.twinly.ui.PaletteCheck',
+    checkPixelText: 'dev.twinly.ui.PixelTextTest',
     checkInventoryGestureCheck: 'dev.twinly.ui.InventoryGestureCheck'
 ]
 
@@ -113,6 +122,7 @@ tasks.named('test') {
     exclude 'dev/twinly/ui/HudLayoutTest*.class', 'dev/twinly/ui/SessionInfoCheck.class',
             'dev/twinly/diagnostics/SwitchDiagnosticsCheck.class',
             'dev/twinly/ui/PaletteCheck*.class',
+            'dev/twinly/ui/PixelTextTest*.class',
             'dev/twinly/ui/InventoryGestureCheck*.class'
 }
 

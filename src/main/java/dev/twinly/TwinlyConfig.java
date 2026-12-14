@@ -55,6 +55,21 @@ public final class TwinlyConfig {
 	public int chatScalePercent = 40;
 	public int hubScalePercent = 100;
 	public int notificationScalePercent = 100;
+	/** Coordinates are fractions of the space left after fitting one toast. */
+	public float notificationX = 1f, notificationY = 1f;
+	public HudAlignment notificationAlignment = HudAlignment.LEFT;
+	public int notificationSeconds = 5;
+
+	public void normalizeNotifications() {
+		notificationX = Float.isFinite(notificationX) ? Math.clamp(notificationX, 0f, 1f) : 1f;
+		notificationY = Float.isFinite(notificationY) ? Math.clamp(notificationY, 0f, 1f) : 1f;
+		notificationSeconds = Math.clamp(notificationSeconds, 1, 30);
+		if (notificationAlignment == null) notificationAlignment = HudAlignment.LEFT;
+	}
+
+	public void resetNotificationPosition() {
+		notificationX = notificationY = 1f;
+	}
 
 	public enum HudAlignment { LEFT, RIGHT, CENTER, JUSTIFIED }
 
@@ -98,6 +113,7 @@ public final class TwinlyConfig {
 			instance.setHudScalePercent(instance.hudScalePercent);
 		}
 		instance.chatScalePercent = UiScale.clamp(instance.chatScalePercent);
+		instance.normalizeNotifications();
 		instance.hudX = Math.max(0, Math.min(instance.hudX, 1));
 		instance.hudY = Math.max(0, Math.min(instance.hudY, 1));
 		if (!PingThresholds.valid(instance.hudPingThresholdsMs)) instance.hudPingThresholdsMs = PingThresholds.defaults();

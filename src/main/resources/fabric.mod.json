@@ -10,10 +10,11 @@
 		"issues": "https://github.com/Vladimir-www23/Twinly-port-by-www23/issues"
 	},
 	"license": "MIT",
-	"icon": "assets/twinly/icon_lime.png",
+	"icon": "assets/twinly/icon_menu.png",
 	"environment": "client",
 	"entrypoints": {
-		"client": ["dev.twinly.TwinlyClient"]
+		"client": ["dev.twinly.TwinlyClient"],
+		"modmenu": ["dev.twinly.compat.TwinlyModMenu"]
 	},
 	"mixins": ["twinly.mixins.json"],
 	"accessWidener": "twinly.accesswidener",

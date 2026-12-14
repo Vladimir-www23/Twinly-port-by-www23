@@ -72,10 +72,14 @@ final class PercentControl {
 			commit(valueAt(x, start, width));
 		}
 
+		int preview(int percent) {
+			return screen.dragging(this) && width > 0 ? valueAt(Gfx.mouseX(screen.ui), start, width) : percent;
+		}
+
 		void draw(GuiGraphicsExtractor g, int right, float mid, int trackWidth, int percent) {
 			width = trackWidth;
 			start = right - width - 19;
-			displayed = screen.dragging(this) ? valueAt(Gfx.mouseX(screen.ui), start, width) : percent;
+			displayed = preview(percent);
 			int x = start - 58, y = Math.round(mid) - 8;
 			boolean hover = !(screen instanceof HubScreen hub && hub.hasModal()) && screen.hovered(x, y, 36, 16);
 			if (screen.focused == digits) {

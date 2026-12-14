@@ -330,8 +330,7 @@ final class HubChatModals {
 				Gfx.round(g, ix, ry, iw, 20, 5, ARGB.multiplyAlpha(0x12FFFFFF, t));
 				hub.checkbox(g, "bc" + s.id, ix + 6, ry + 5, on);
 				Faces.draw(g, Faces.skin(s), ix + 22, ry + 3, 14);
-				Gfx.textMid(g, Gfx.ellipsize(s.name(), Gfx.R, 8, iw * 0.45f), Gfx.R, 8, ix + 42, ry + 10, Theme.TEXT);
-				Gfx.textRight(g, Gfx.ellipsize(s.serverAddress(), Gfx.R, 7, iw * 0.4f), Gfx.R, 7, ix + iw - 8, ry + 10, Theme.TEXT_MUTED);
+				HubScreen.nameAndAddress(g, s.name(), Gfx.R, s.serverAddress(), ix + 42, ix + iw - 8, ry + 10);
 				hub.hit(ix, ry, iw, 20, () -> {
 					if (!skipped.remove(s)) skipped.add(s);
 				});

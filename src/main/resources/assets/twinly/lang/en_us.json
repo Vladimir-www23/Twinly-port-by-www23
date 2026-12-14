@@ -422,7 +422,6 @@
 	"twinly.diag.window": "Start recording, wait 2 seconds, then switch accounts. Each trace covers 2 seconds before and after the switch.",
 	"twinly.diag.signals": "The log includes individual frame times, chunks, rendering, resource packs and Java garbage collection.",
 	"twinly.diag.last": "Latest switch",
-	"twinly.diag.count": "In memory: %s of 8",
 	"twinly.diag.waiting": "Recording. Waiting for an account switch.",
 	"twinly.diag.start": "Recording is off. No data yet.",
 	"twinly.diag.pending": "Recording post-switch frames. Export will be available after 2 seconds.",
@@ -474,5 +473,13 @@
 	"twinly.palette.remove_named": "Delete “%s”?",
 	"twinly.mixed.server": "Join server",
 	"twinly.mixed.wait": "Wait for the singleplayer world to load",
-	"twinly.mixed.transfer": "The server requested a transfer. Connect from Sessions to keep your singleplayer world open."
+	"twinly.mixed.transfer": "The server requested a transfer. Connect from Sessions to keep your singleplayer world open.",
+
+	"twinly.menu.open_hub": "Twinly Menu",
+	"twinly.notification.title": "Notification position",
+	"twinly.notification.drag": "Drag the notification",
+	"twinly.notification.duration": "Display time",
+	"twinly.notification.seconds": "%s s",
+	"twinly.notification.sample": "Preview",
+	"twinly.notification.body": "This is how a notification looks in game. Drag it to wherever you like."
 }

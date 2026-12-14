@@ -1,6 +1,7 @@
 package dev.twinly.mixin;
 
 import dev.twinly.L10n;
+import dev.twinly.session.LanWorld;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionEndpoint;
 import dev.twinly.session.SessionManager;
@@ -26,7 +27,15 @@ abstract class ConnectScreenMixin {
 		if (transfer != null || SessionManager.inBackground()) return;
 		SessionManager.syncLauncherIdentity(mc);
 		Session existing = SessionManager.sessionOf(mc.getUser(), SessionEndpoint.of(address));
-		if (existing == null) return;
+		if (existing == null) {
+			// A new vanilla login would tear down the private world. Use the existing background flow.
+			if (SessionManager.active() == null && LanWorld.hosting()) {
+				ci.cancel();
+				mc.gui.setScreen(new HubScreen(parent, HubScreen.Tab.SESSIONS));
+				Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.error.multiplayer_only"), "");
+			}
+			return;
+		}
 		ci.cancel();
 		if (!existing.isActive() && !SessionManager.switchTo(existing)) {
 			mc.gui.setScreen(new HubScreen(parent, HubScreen.Tab.SESSIONS));

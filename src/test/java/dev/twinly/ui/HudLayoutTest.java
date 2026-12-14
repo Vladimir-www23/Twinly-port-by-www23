@@ -24,7 +24,51 @@ public final class HudLayoutTest {
 		}
 	}
 
+	private static void notificationLayout() {
+		Gson gson = new Gson();
+		TwinlyConfig c = gson.fromJson("{\"notificationScalePercent\":57}", TwinlyConfig.class);
+		check(c.notificationX == 1 && c.notificationY == 1 && c.notificationSeconds == 5 &&
+			c.notificationAlignment == HudAlignment.LEFT && c.notificationScalePercent == 57, "legacy toast settings");
+		for (int sw : new int[] {220, 320, 640, 1920}) for (int sh : new int[] {230, 240, 360, 1080}) {
+			for (int h : new int[] {22, 31, 40}) {
+				c.resetNotificationPosition();
+				var original = NotificationLayout.at(c, sw, sh, h);
+				check(original.x() == sw - 204 && original.y() == sh - 8 - h, "legacy toast anchor");
+				for (int i = 0; i <= 100; i++) {
+					c.notificationX = i / 100f;
+					c.notificationY = 1 - c.notificationX;
+					var b = NotificationLayout.at(c, sw, sh, h);
+					NotificationLayout.place(c, sw, sh, b.x(), b.y(), h);
+					check(b.equals(NotificationLayout.at(c, sw, sh, h)), "toast drag round-trip");
+					boolean down = c.notificationY < 0.5f;
+					int total = h + 3 * (40 + NotificationLayout.GAP);
+					int top = b.firstY(down, total, sh) - (down ? 0 : total - h);
+					check(b.x() >= 8 && b.x() + b.width() <= sw - 8 && top >= 8 && top + total <= sh - 8,
+						"four notifications fit " + sw + "x" + sh);
+				}
+			}
+		}
+		c.notificationX = Float.NaN;
+		c.notificationY = -9;
+		c.notificationSeconds = 7200;
+		c.notificationAlignment = null;
+		c.normalizeNotifications();
+		check(c.notificationX == 1 && c.notificationY == 0 && c.notificationSeconds == 30 &&
+			c.notificationAlignment == HudAlignment.LEFT, "toast bounds");
+		c.notificationSeconds = 0;
+		c.normalizeNotifications();
+		check(c.notificationSeconds == 1 && c.notificationScalePercent == 57, "toast minimum duration");
+		for (HudAlignment alignment : HudAlignment.values()) {
+			c.notificationAlignment = alignment;
+			var saved = gson.fromJson(gson.toJson(c), TwinlyConfig.class);
+			check(saved.notificationAlignment == alignment && saved.notificationSeconds == 1 &&
+				saved.notificationY == 0 && saved.notificationScalePercent == 57, "toast persisted independently");
+		}
+		System.out.println("TWINLY_TOAST_LAYOUT_PASS 4848 placements, four-card stacks, defaults, persistence, bounds");
+	}
+
 	public static void main(String[] args) {
+		notificationLayout();
 		for (int width : new int[] {48, 73, 116}) {
 			int last = 1;
 			for (int q = -20; q <= width * 4 + 20; q++) {

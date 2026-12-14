@@ -129,18 +129,30 @@ public final class HubScreen extends TwinlyScreen {
 		Gfx.textRight(g, text, Gfx.S, 7, right, cy, Theme.TEXT_MUTED);
 	}
 
+	/** Share the space left after avatars, icons and insets, not the width of the entire row. */
+	static void nameAndAddress(GuiGraphicsExtractor g, String name, Gfx.Face face, String address,
+			int left, int right, int mid) {
+		float available = right - left - 6;
+		float reserve = Math.min(available * 0.45f, Gfx.width(address, Gfx.R, 7));
+		String shown = Gfx.ellipsize(name, face, 8, available - reserve);
+		float addressWidth = available - Gfx.width(shown, face, 8);
+		Gfx.textMid(g, shown, face, 8, left, mid, Theme.TEXT);
+		Gfx.textRight(g, Gfx.ellipsize(address, Gfx.R, 7, addressWidth), Gfx.R, 7, right, mid, Theme.TEXT_MUTED);
+	}
+
 	void footer(GuiGraphicsExtractor g, String text, int cx, int cw, float y) {
 		Gfx.textMid(g, Gfx.ellipsize(text, Gfx.R, 7, cw), Gfx.R, 7, cx, y, Theme.TEXT_MUTED);
 	}
 
 	int action(GuiGraphicsExtractor g, int right, int top, String label, int icon, Style style, Runnable run) {
-		return action(g, right, top, label, icon, style, null, run);
+		return action(g, right, top, 0, label, icon, style, null, run);
 	}
 
-	int action(GuiGraphicsExtractor g, int right, int top, String label, int icon, Style style,
+	int action(GuiGraphicsExtractor g, int right, int top, int following, String label, int icon, Style style,
 			@Nullable String disabledHint, Runnable run) {
 		int w = buttonWidth(label, icon);
-		boolean compact = right - w < headerLeft;
+		// Leave an icon and its six-unit gap for each action still to be drawn.
+		boolean compact = right - w < headerLeft + following * (18 + 6);
 		if (compact) {
 			if (icon == 0 || right - 18 < headerLeft) return right;
 			w = 18;

@@ -24,13 +24,10 @@ import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,19 +72,9 @@ public class TwinlyClient implements ClientModInitializer {
 		HudElementRegistry.attachElementAfter(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath(MOD_ID, "sessions"), Hud::render);
 
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
-			if (screen instanceof PauseScreen pause && pause.showsPauseMenu()) {
-				Screens.getWidgets(screen).add(BrandIcon.button(6, 6, L10n.c("twinly.menu.pause_btn"),
+			if ((screen instanceof PauseScreen pause && pause.showsPauseMenu()) || screen instanceof JoinMultiplayerScreen) {
+				Screens.getWidgets(screen).add(BrandIcon.button(6, 6, L10n.c("twinly.menu.open_hub"),
 					() -> mc.gui.setScreen(new HubScreen(screen))));
-			} else if (screen instanceof JoinMultiplayerScreen) {
-				Button button = BrandIcon.button(6, 6, menuLabel(), () -> mc.gui.setScreen(new HubScreen(screen)));
-				Screens.getWidgets(screen).add(button);
-				ScreenEvents.afterTick(screen).register(s -> {
-					Component next = menuLabel();
-					if (!next.equals(button.getMessage())) {
-						button.setMessage(next);
-						button.setTooltip(Tooltip.create(next));
-					}
-				});
 			}
 			// Keep the menu shortcut independent of the button: the title screen is keyboard-only.
 			if (screen instanceof JoinMultiplayerScreen || screen instanceof TitleScreen) {
@@ -100,11 +87,6 @@ public class TwinlyClient implements ClientModInitializer {
 				ScreenEvents.afterForeground(screen).register((s, g, mx, my, delta) -> Hud.renderOverScreen(g));
 			}
 		});
-	}
-
-	private static Component menuLabel() {
-		int live = SessionManager.liveCount();
-		return live > 0 ? L10n.c("twinly.menu.online_btn", live) : L10n.c("twinly.menu.title_btn");
 	}
 
 	public static KeyMapping hubKey() {

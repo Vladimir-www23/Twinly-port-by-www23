@@ -10,7 +10,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.ARGB;
 import org.jspecify.annotations.Nullable;
 
-/** Twinly toasts (bottom-right, stacked upwards) and the "switched to" pill at the top. */
+/** Twinly toasts (movable and independently scaled) and the "switched to" pill at the top. */
 public final class Notifications {
 	public enum Kind {
 		INFO(0, Icon.INFO), OK(Theme.OK, Icon.PASS), WARN(Theme.WARN, Icon.WARNING), DANGER(Theme.DANGER, Icon.ERROR);
@@ -53,7 +53,6 @@ public final class Notifications {
 	private record Note(Kind kind, String title, String text, long at, @Nullable String group, int count) {}
 
 	private static final List<Note> NOTES = new ArrayList<>();
-	private static final long LIFE_MS = 5000;
 	private static @Nullable Session bannerSession;
 	private static long bannerAt;
 
@@ -86,7 +85,7 @@ public final class Notifications {
 		if (group != null) {
 			for (int i = 0; i < NOTES.size(); i++) {
 				Note n = NOTES.get(i);
-				if (group.equals(n.group) && now - n.at < LIFE_MS - 1000) {
+				if (group.equals(n.group) && now - n.at < Math.max(600, lifetimeMs() - 1000)) {
 					int count = n.count + 1;
 					NOTES.set(i, new Note(kind, title, L10n.t("twinly.notify.and_more", L10n.accounts(count - 1)), now - Math.min(now - n.at, 240), group, count));
 					return;
@@ -103,38 +102,97 @@ public final class Notifications {
 		bannerAt = System.currentTimeMillis();
 	}
 
-	public static void render(GuiGraphicsExtractor g, int screenW, int screenH) {
-		long now = System.currentTimeMillis();
-		NOTES.removeIf(n -> now - n.at > LIFE_MS);
-		int w = 196;
-		float y = screenH - 8;
-		for (Note n : NOTES) {
-			float age = now - n.at;
-			float in = Anim.easeOutCubic(age / 240f);
-			float out = age > LIFE_MS - 350 ? 1 - (age - (LIFE_MS - 350)) / 350f : 1f;
-			float a = Math.max(0, Math.min(in, out));
-			List<String> body = n.text.isEmpty() ? List.of() : Gfx.wrap(n.text, Gfx.R, 7, w - 40, 2);
-			int h = body.isEmpty() ? 22 : 22 + body.size() * 9;
-			y -= h;
-			int gs = Gfx.scale();
-			float x = screenW - 8 - w + Math.round((1 - in) * 20 * gs) / (float) gs;
+	private record Card(Kind kind, String title, List<String> lines) {
+		static Card of(Kind kind, String title, String text) {
+			int max = NotificationLayout.WIDTH - 40;
+			return new Card(kind, Gfx.ellipsize(title, Gfx.S, 8, max),
+				text.isBlank() ? List.of() : Gfx.wrap(text, Gfx.R, 7, max, 2));
+		}
+
+		int height() {
+			return 22 + lines.size() * 9;
+		}
+
+		void draw(GuiGraphicsExtractor g, float x, int y, float a, float progress, TwinlyConfig.HudAlignment align) {
+			int w = NotificationLayout.WIDTH, h = height();
 			Gfx.shadow(g, x, y, w, h, 7, 8, a);
 			Gfx.panel(g, x, y, w, h, 7, ARGB.multiplyAlpha(Theme.PANEL, a), ARGB.multiplyAlpha(0x1CFFFFFF, a));
-			float iy = body.isEmpty() ? y + h / 2f : y + 15;
-			Gfx.round(g, x + 8, iy - 8, 16, 16, 4, ARGB.multiplyAlpha(n.kind.color(), a * 0.16f));
-			Gfx.icon(g, n.kind.icon, 10, x + 16, iy, ARGB.multiplyAlpha(n.kind.color(), a));
-			float tx = x + 31;
-			if (n.text.isEmpty()) {
-				Gfx.textMid(g, Gfx.ellipsize(n.title, Gfx.S, 8, w - 40), Gfx.S, 8, tx, y + h / 2f, ARGB.multiplyAlpha(Theme.TEXT, a));
-			} else {
-				Gfx.textMid(g, Gfx.ellipsize(n.title, Gfx.S, 8, w - 40), Gfx.S, 8, tx, y + 10.5f, ARGB.multiplyAlpha(Theme.TEXT, a));
-				for (int i = 0; i < body.size(); i++) {
-					Gfx.textMid(g, body.get(i), Gfx.R, 7, tx, y + 21.5f + i * 9, ARGB.multiplyAlpha(Theme.TEXT_DIM, a));
-				}
+			float iy = lines.isEmpty() ? y + h / 2f : y + 15;
+			float ix = align == TwinlyConfig.HudAlignment.RIGHT ? x + w - 16 : x + 16;
+			Gfx.round(g, ix - 8, iy - 8, 16, 16, 4, ARGB.multiplyAlpha(kind.color(), a * 0.16f));
+			Gfx.icon(g, kind.icon, 10, ix, iy, ARGB.multiplyAlpha(kind.color(), a));
+			float tx = align == TwinlyConfig.HudAlignment.RIGHT ? x + 9 : x + 31;
+			float tw = w - 40;
+			label(g, title, Gfx.S, 8, tx, lines.isEmpty() ? y + h / 2f : y + 10.5f, tw,
+				ARGB.multiplyAlpha(Theme.TEXT, a), align, false);
+			for (int i = 0; i < lines.size(); i++) {
+				label(g, Gfx.ellipsize(lines.get(i), Gfx.R, 7, tw), Gfx.R, 7, tx, y + 21.5f + i * 9, tw,
+					ARGB.multiplyAlpha(Theme.TEXT_DIM, a), align, i + 1 < lines.size());
 			}
-			float life = 1 - age / LIFE_MS;
-			Gfx.round(g, x + 8, y + h - 2.5f, (w - 16) * life, 1, 0.5f, ARGB.multiplyAlpha(n.kind.color(), a * 0.5f));
-			y -= 5;
+			Gfx.round(g, x + 8, y + h - 2.5f, (w - 16) * progress, 1, 0.5f, ARGB.multiplyAlpha(kind.color(), a * 0.5f));
+		}
+
+		private static void label(GuiGraphicsExtractor g, String text, Gfx.Face face, int size, float x, float y,
+				float width, int color, TwinlyConfig.HudAlignment align, boolean wrapped) {
+			if (align == TwinlyConfig.HudAlignment.RIGHT) Gfx.textRight(g, text, face, size, x + width, y, color);
+			else if (align == TwinlyConfig.HudAlignment.CENTER) Gfx.textCenter(g, text, face, size, x + width / 2, y, color);
+			else if (align == TwinlyConfig.HudAlignment.JUSTIFIED && wrapped && text.indexOf(' ') > 0) {
+				// As with a justified paragraph, leave the last line and single words natural.
+				String[] words = text.split(" +");
+				if (words.length < 2) {
+					Gfx.textMid(g, text, face, size, x, y, color);
+					return;
+				}
+				float space = width;
+				for (String word : words) space -= Gfx.width(word, face, size);
+				space /= words.length - 1;
+				for (String word : words) {
+					Gfx.textMid(g, word, face, size, x, y, color);
+					x += Gfx.width(word, face, size) + space;
+				}
+			} else Gfx.textMid(g, text, face, size, x, y, color);
+		}
+	}
+
+	static long lifetimeMs() {
+		return 1000L * Math.clamp(TwinlyConfig.get().notificationSeconds, 1, 30);
+	}
+
+	/** A preview is rendered directly, never added to the real queue. */
+	static NotificationLayout preview(GuiGraphicsExtractor g, int sw, int sh, float progress) {
+		Card card = Card.of(Kind.INFO, L10n.t("twinly.notification.sample"), L10n.t("twinly.notification.body"));
+		TwinlyConfig c = TwinlyConfig.get();
+		NotificationLayout box = NotificationLayout.at(c, sw, sh, card.height());
+		card.draw(g, box.x(), box.y(), 1, progress, c.notificationAlignment);
+		return box;
+	}
+
+	public static void render(GuiGraphicsExtractor g, int screenW, int screenH) {
+		if (NOTES.isEmpty()) return;
+		long now = System.currentTimeMillis(), lifetime = lifetimeMs();
+		NOTES.removeIf(n -> now - n.at >= lifetime);
+		if (NOTES.isEmpty() || Minecraft.getInstance().gui.screen() instanceof NotificationEditScreen) return;
+		TwinlyConfig c = TwinlyConfig.get();
+		boolean down = c.notificationY < 0.5f;
+		Card[] cards = new Card[NOTES.size()];
+		int total = -NotificationLayout.GAP;
+		for (int i = 0; i < cards.length; i++) {
+			Note n = NOTES.get(i);
+			cards[i] = Card.of(n.kind, n.title, n.text);
+			total += cards[i].height() + NotificationLayout.GAP;
+		}
+		NotificationLayout box = NotificationLayout.at(c, screenW, screenH, cards[0].height());
+		int y = box.firstY(down, total, screenH);
+		for (int i = 0; i < cards.length; i++) {
+			Card card = cards[i];
+			float age = Math.max(0, now - NOTES.get(i).at);
+			float in = Anim.easeOutCubic(age / 240f);
+			float alpha = Math.clamp(Math.min(in, (lifetime - age) / 350f), 0f, 1f);
+			int gs = Gfx.scale();
+			float slide = Math.round((1 - in) * 20 * gs) / (float) gs;
+			float x = box.x() + (c.notificationX < 0.5f ? -slide : slide);
+			if (i > 0) y += down ? cards[i - 1].height() + NotificationLayout.GAP : -card.height() - NotificationLayout.GAP;
+			card.draw(g, x, y, alpha, 1f - age / lifetime, c.notificationAlignment);
 		}
 	}
 

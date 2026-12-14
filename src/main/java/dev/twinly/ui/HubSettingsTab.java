@@ -76,6 +76,13 @@ final class HubSettingsTab {
 
 		s.section(L10n.t("twinly.settings.notifications"));
 		s.toggle("notifications", L10n.t("twinly.settings.notifications"), null, c.notifications, v -> c.notifications = v);
+		s.buttons(L10n.t("twinly.settings.hud_pos"), null,
+			new String[] {L10n.t("twinly.btn.reset"), L10n.t("twinly.btn.edit")},
+			new Runnable[] {() -> {
+				c.resetNotificationPosition();
+				TwinlyConfig.save();
+			}, () -> hub.mc().gui.setScreen(new NotificationEditScreen(hub))});
+		s.duration(c);
 		boolean on = c.notifications;
 		s.check("notifyMentions", L10n.t("twinly.settings.notify_mentions"), on, c.notifyMentions, v -> c.notifyMentions = v);
 		s.check("notifyJoin", L10n.t("twinly.settings.notify_join"), on, c.notifyJoin, v -> c.notifyJoin = v);
@@ -125,7 +132,7 @@ final class HubSettingsTab {
 			float t = hub.anim.to("row:" + id, hover);
 			if (t > 0.01f) Gfx.round(g, x - 4, y + 1, w + 8, HubScreen.ROW - 2, 4, ARGB.multiplyAlpha(0x0AFFFFFF, t));
 			float mid = label(title, hint, true, x);
-			hub.toggleSwitch(g, id, x + w - 22, Math.round(mid) - 5, value);
+			hub.toggleSwitch(g, id, x + w - 22, mid, value);
 			hub.hit(x, y, w, HubScreen.ROW, () -> {
 				set.accept(!value);
 				TwinlyConfig.save();
@@ -218,9 +225,16 @@ final class HubSettingsTab {
 		}
 
 		void scale(String title, int percent, PercentControl.Slider slider) {
-			int width = Math.clamp(w - 186, 48, 116);
+			// Keep all percentage fields aligned and allow the full account-panel label on a narrow rail.
+			int width = Math.clamp(w - 196, 40, 116);
 			float mid = label(Gfx.ellipsize(title, Gfx.R, 8, w - width - 82), null, true, x);
 			slider.draw(g, x + w, mid, width, percent);
+			end();
+		}
+
+		void duration(TwinlyConfig config) {
+			float mid = label(L10n.t("twinly.notification.duration"), null, true, x);
+			NotificationEditScreen.duration(hub, g, x + w, Math.round(mid), config);
 			end();
 		}
 

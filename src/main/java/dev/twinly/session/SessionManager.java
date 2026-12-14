@@ -9,6 +9,7 @@ import dev.twinly.account.AccountStore;
 import dev.twinly.compat.ModCompat;
 import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
 import dev.twinly.diagnostics.SwitchDiagnostics;
+import dev.twinly.mixin.MinecraftAccessor;
 import dev.twinly.ui.Notifications;
 import dev.twinly.ui.SessionAlerts;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
@@ -63,6 +65,9 @@ public final class SessionManager {
 	private record ForegroundLogin(Account account, User user, Screen returnScreen) {}
 	private static @Nullable ForegroundLogin foregroundLogin;
 	private static long backgroundNanos;
+	private static boolean parkedWithWorld;
+	private static boolean quittingSelectedWorld;
+	private static @Nullable IntegratedServer savingWorld;
 
 	private SessionManager() {}
 
@@ -317,10 +322,19 @@ public final class SessionManager {
 	public static void tickBackground() {
 		if (current != null) return;
 		Minecraft mc = Minecraft.getInstance();
+		// Keep the private world's slot reserved until vanilla has flushed the save and released its lock.
+		if (savingWorld != null && savingWorld.isShutdown()) {
+			if (mc.singleplayerServer == savingWorld) {
+				mc.singleplayerServer = null;
+				((MinecraftAccessor) mc).twinly$setLocalServer(false);
+			}
+			savingWorld = null;
+		}
 		// If the owner unexpectedly left, save its world outside nested packet handling.
 		// Park an unrelated server temporarily so vanilla cannot tear down its connection.
-		if (active != null && !LanWorld.isHost(active) && LanWorld.hosting() && LanWorld.host() == null) {
-			Session resume = LanWorld.external(active) && !active.closed && mc.player != null ? active : null;
+		if (savingWorld == null && (active == null ? parkedWithWorld : !LanWorld.isHost(active))
+				&& LanWorld.hosting() && LanWorld.host() == null) {
+			Session resume = active != null && LanWorld.external(active) && !active.closed && mc.player != null ? active : null;
 			if (resume != null) parkToMenu(mc, resume);
 			mc.disconnectFromWorld(L10n.c("twinly.disconnect.left"));
 			if (resume != null && resume.isPlayable()) switchTo(resume);
@@ -398,7 +412,9 @@ public final class SessionManager {
 	public static boolean parkActive() {
 		Minecraft mc = Minecraft.getInstance();
 		Session session = active;
-		if (session == null || session.closed || current != null || mc.player == null || LanWorld.hosting()) return false;
+		if (session == null || session.closed || current != null || mc.player == null || !LanWorld.external(session)) return false;
+		if (LanWorld.hosting() && LanWorld.host() == null) return false;
+		parkedWithWorld = LanWorld.hosting();
 		return parkToMenu(mc, session);
 	}
 
@@ -455,6 +471,7 @@ public final class SessionManager {
 		if (prev != null && !prev.closed) captureActive(mc, prev);
 		ModCompat.beforeSwitch(prev, target);
 
+		parkedWithWorld = false;
 		active = target;
 		target.ctx.screen = null;
 		target.ctx.apply(mc);
@@ -552,6 +569,44 @@ public final class SessionManager {
 		return true;
 	}
 
+	/** The in-memory owner is the only session allowed to save its integrated world. */
+	public static boolean canQuitWorld(Session owner) {
+		Minecraft mc = Minecraft.getInstance();
+		IntegratedServer server = mc.singleplayerServer;
+		return current == null && !quittingSelectedWorld && savingWorld == null && server != null
+			&& server.isRunning() && owner == LanWorld.host() && owner.isPlayable()
+			&& (owner == active || (!server.isPublished() && (active == null || LanWorld.external(active))));
+	}
+
+	/** Called only by the explicit Save and Quit action, never by a background packet or a stale row. */
+	public static boolean saveAndQuitWorld(Session owner) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!mc.isSameThread() || !mc.isRunning() || foregroundLogin != null || !canQuitWorld(owner)) return false;
+		Component reason = L10n.c("twinly.disconnect.user");
+		if (owner == active) {
+			quittingSelectedWorld = true;
+			try {
+				mc.disconnectFromWorld(reason);
+			} finally {
+				quittingSelectedWorld = false;
+			}
+		} else {
+			// Minecraft.disconnectFromWorld would close the foreground connection, clear its
+			// HUD, packs and render state. Stop only this server, using vanilla's saving path.
+			IntegratedServer server = mc.singleplayerServer;
+			if (server == null || owner.connection == null) return false;
+			parkedWithWorld = false;
+			savingWorld = server;
+			markClosed(owner, reason);
+			retire(owner);
+			owner.connection.disconnect(reason);
+			server.halt(false);
+			cleanup(owner);
+			SESSIONS.remove(owner);
+		}
+		return true;
+	}
+
 	public static void closeSession(Session s, Component reason) {
 		if (s.closed) return;
 		// The owner's in-memory connection controls the world lifetime, not a spare account.
@@ -594,6 +649,7 @@ public final class SessionManager {
 		if (inBackground()) return;
 		Minecraft mc = Minecraft.getInstance();
 		Session leaving = active;
+		parkedWithWorld = false;
 		active = null;
 		ServerPacks.onWorldClosed();
 		ModCompat.onForegroundDisconnect();
@@ -616,7 +672,7 @@ public final class SessionManager {
 				}
 			}
 		}
-		if (leaving != null && !TwinlyConfig.get().keepSessions) closeAll(L10n.c("twinly.disconnect.generic"));
+		if (leaving != null && !quittingSelectedWorld && !TwinlyConfig.get().keepSessions) closeAll(L10n.c("twinly.disconnect.generic"));
 		for (Session s : SESSIONS) {
 			if (s.closed) {
 				retire(s);

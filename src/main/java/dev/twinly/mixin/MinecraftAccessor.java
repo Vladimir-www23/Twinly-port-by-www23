@@ -9,4 +9,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface MinecraftAccessor {
 	@Accessor("reloadStateTracker")
 	ResourceLoadStateTracker twinly$reloadStateTracker();
+
+	@Accessor("isLocalServer")
+	void twinly$setLocalServer(boolean local);
 }

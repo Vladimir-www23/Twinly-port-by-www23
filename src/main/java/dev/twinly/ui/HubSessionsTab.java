@@ -24,29 +24,34 @@ final class HubSessionsTab {
 
 	void draw(GuiGraphicsExtractor g, int cx, int cy, int cw, int ch, int right, int top) {
 		List<Session> list = new ArrayList<>(SessionManager.sessions());
+		boolean canAdd = hub.canAdd();
+		boolean singleplayer = canAdd && !hub.inMenu() && SessionManager.active() != null;
+		boolean broadcast = list.stream().anyMatch(Session::isPlayable);
+		boolean clear = canAdd && list.stream().anyMatch(s -> s.closed);
+		int remaining = (singleplayer ? 3 : 2) + (broadcast ? 1 : 0) + (clear ? 1 : 0);
 		int r = right;
-		if (hub.canAdd()) {
-			r = hub.action(g, r, top, L10n.t("twinly.btn.connect"), Icon.ADD, TwinlyScreen.Style.PRIMARY, () -> hub.openModal(new HubConnectModal(hub, null)));
-			if (!hub.inMenu() && SessionManager.active() != null) {
-				r = hub.action(g, r, top, L10n.t("twinly.sessions.singleplayer"), Icon.GLOBE, TwinlyScreen.Style.SECONDARY, () -> {
+		if (canAdd) {
+			r = hub.action(g, r, top, --remaining, L10n.t("twinly.btn.connect"), Icon.ADD, TwinlyScreen.Style.PRIMARY, null, () -> hub.openModal(new HubConnectModal(hub, null)));
+			if (singleplayer) {
+				r = hub.action(g, r, top, --remaining, L10n.t("twinly.sessions.singleplayer"), Icon.GLOBE, TwinlyScreen.Style.SECONDARY, null, () -> {
 					if (SessionManager.parkActive()) hub.mc().gui.setScreen(new SelectWorldScreen(hub.mc().gui.screen()));
 				});
 			}
-			r = hub.action(g, r, top, L10n.t("twinly.btn.profiles"), Icon.BOOKMARK, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(new HubProfilesModal(hub)));
+			r = hub.action(g, r, top, --remaining, L10n.t("twinly.btn.profiles"), Icon.BOOKMARK, TwinlyScreen.Style.SECONDARY, null, () -> hub.openModal(new HubProfilesModal(hub)));
 		} else {
 			LanWorld world = LanWorld.current();
-			r = hub.action(g, r, top, L10n.t("twinly.lan.connect"), Icon.ADD, TwinlyScreen.Style.PRIMARY,
+			r = hub.action(g, r, top, --remaining, L10n.t("twinly.lan.connect"), Icon.ADD, TwinlyScreen.Style.PRIMARY,
 				world == null ? L10n.t("twinly.lan.open") : null, () -> {
 					if (world != null && world.equals(LanWorld.current())) hub.openModal(new HubConnectModal(hub, null, world));
 				});
-			r = hub.action(g, r, top, L10n.t("twinly.mixed.server"), Icon.SERVER, TwinlyScreen.Style.PRIMARY,
+			r = hub.action(g, r, top, --remaining, L10n.t("twinly.mixed.server"), Icon.SERVER, TwinlyScreen.Style.PRIMARY, null,
 				() -> hub.openModal(new HubConnectModal(hub, null)));
 		}
-		if (list.stream().anyMatch(Session::isPlayable)) {
-			r = hub.action(g, r, top, L10n.t("twinly.btn.broadcast"), Icon.SEND, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(new HubChatModals.Broadcast(hub)));
+		if (broadcast) {
+			r = hub.action(g, r, top, --remaining, L10n.t("twinly.btn.broadcast"), Icon.SEND, TwinlyScreen.Style.SECONDARY, null, () -> hub.openModal(new HubChatModals.Broadcast(hub)));
 		}
-		if (list.stream().anyMatch(s -> s.closed) && hub.canAdd()) {
-			hub.action(g, r, top, L10n.t("twinly.btn.clear_disconnected"), 0, TwinlyScreen.Style.GHOST, () -> SessionManager.pruneClosed(false));
+		if (clear) {
+			hub.action(g, r, top, L10n.t("twinly.btn.clear_disconnected"), Icon.REMOVE, TwinlyScreen.Style.GHOST, () -> SessionManager.pruneClosed(false));
 		}
 
 		int footerY = cy + ch - 4;
@@ -171,20 +176,21 @@ final class HubSessionsTab {
 				right -= 18;
 			}
 		} else if (hover) {
-			if (active || !LanWorld.isHost(s)) {
-				String why = L10n.t(active && LanWorld.isHost(s) ? "twinly.lan.save_quit" :
+			boolean world = LanWorld.isHost(s);
+			if (!world || SessionManager.canQuitWorld(s)) {
+				String why = L10n.t(world ? "twinly.lan.save_quit" :
 					active ? "twinly.tip.leave_server" : online ? "twinly.tip.disconnect" : "twinly.tip.cancel_join");
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.SIGN_OUT, Theme.TEXT_DIM, Theme.DANGER, why,
-					() -> SessionManager.closeSession(s, L10n.c("twinly.disconnect.user")));
+					world ? () -> SessionManager.saveAndQuitWorld(s) : () -> SessionManager.closeSession(s, L10n.c("twinly.disconnect.user")));
 				right -= 20;
 			}
 			if (online || active) {
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.COMMENT, Theme.TEXT_DIM, Theme.TEXT, L10n.t("twinly.tip.chat"), chat);
 				right -= 18;
 			}
-			if (active && hub.canAdd()) {
+			if (active && LanWorld.external(s)) {
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.HOME, Theme.TEXT_DIM, Theme.ACCENT_HI,
-					L10n.t("twinly.tip.park"), SessionManager::parkActive);
+					L10n.t("twinly.tip.park"), () -> { if (s.isActive()) SessionManager.parkActive(); });
 				right -= 18;
 			}
 			if (playable) {
