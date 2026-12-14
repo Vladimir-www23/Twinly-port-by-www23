@@ -151,9 +151,9 @@ final class HubSettingsTab {
 		void sessionFields(TwinlyConfig config) {
 			int col = Math.clamp((w - 86) / 3, 53, 92);
 			int labels = w - 3 * col, first = x + labels + col / 2;
-			String hover = L10n.t("twinly.info.hover"), details = L10n.t("twinly.info.disclosure");
+			String summary = L10n.t("twinly.info.summary"), details = L10n.t("twinly.info.disclosure");
 			String panel = L10n.t("twinly.settings.hud");
-			infoHeader(hover, first, col);
+			infoHeader(summary, first, col);
 			infoHeader(details, first + col, col);
 			infoHeader(panel, first + 2 * col, col);
 			y += 24;
@@ -161,8 +161,12 @@ final class HubSettingsTab {
 				String key = field.name();
 				String title = L10n.t(field.key);
 				Gfx.textMid(g, Gfx.ellipsize(title, Gfx.R, 8, labels - 3), Gfx.R, 8, x, y + 9, Theme.TEXT);
-				infoCheck(field, "tip:", hover, config.sessionTooltip.contains(key), first, col,
-					enabled -> { if (enabled) config.sessionTooltip.add(key); else config.sessionTooltip.remove(key); });
+				if (field.slotRows == 0) {
+					infoCheck(field, "summary:", summary, config.sessionTooltip.contains(key), first, col,
+						enabled -> { if (enabled) config.sessionTooltip.add(key); else config.sessionTooltip.remove(key); });
+				} else {
+					Gfx.textCenter(g, "-", Gfx.R, 7, first, y + 9, Theme.TEXT_MUTED);
+				}
 				infoCheck(field, "detail:", details, config.sessionDetails.contains(key), first + col, col,
 					enabled -> { if (enabled) config.sessionDetails.add(key); else config.sessionDetails.remove(key); });
 				HudMetrics.Option option = HudMetrics.option(field);

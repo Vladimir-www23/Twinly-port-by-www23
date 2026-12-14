@@ -10,10 +10,11 @@ final class SessionChat {
 	private SessionChat() {}
 
 	static void onChat(ChatComponent component, Component message) {
+		if (component != Minecraft.getInstance().gui.hud.getChat()) return;
 		Session s = SessionManager.current();
 		if (s == null) {
 			Session front = SessionManager.active();
-			if (front == null || component != Minecraft.getInstance().gui.hud.getChat()) return;
+			if (front == null) return;
 			front.recordChat(message);
 			return;
 		}

@@ -32,39 +32,44 @@ public final class SessionInfoCheck {
 		old.sessionDetails.add("INVENTORY");
 		old.sessionDetails.add("FUTURE_FIELD");
 		TwinlyConfig roundTrip = gson.fromJson(gson.toJson(old), TwinlyConfig.class);
-		check(SessionInfoField.selected(roundTrip.sessionTooltip, false).equals(EnumSet.of(SessionInfoField.CHUNKS)), "hover only");
+		check(SessionInfoField.selected(roundTrip.sessionTooltip, false).equals(EnumSet.of(SessionInfoField.CHUNKS)), "first column only");
 		check(!SessionInfoField.selected(roundTrip.sessionDetails, false).contains(SessionInfoField.CHUNKS), "details independent");
 		var before = new HashSet<>(roundTrip.sessionDetails);
 		check(SessionInfoField.selected(roundTrip.sessionDetails, true).equals(EnumSet.allOf(SessionInfoField.class)), "all overrides hidden");
 		check(roundTrip.sessionDetails.equals(before), "full disclosure does not modify preferences");
 		check(SessionInfoField.selected(java.util.Set.of(), false).isEmpty(), "all fields can be off");
-		check(new SessionInfoView(310, true, true).height() + 18 <= 232, "tooltip fits 320 x 240 at 100% selection");
-		check(old.sessionPins.equals(SessionInfoField.defaultPins()), "old config gets two pins");
 		var ui = TwinlyConfig.get();
 		var savedDetails = ui.sessionDetails;
+		var savedSummary = ui.sessionTooltip;
 		var savedPins = ui.sessionPins;
 		try {
+			// A 1.3 config may have one legacy pin but two different first-column selections.
+			var setup = gson.fromJson("{\"sessionTooltip\":[\"CPU\",\"ALLOCATIONS\",\"ARMOR\",\"FUTURE_FIELD\"],"
+				+ "\"sessionPins\":[\"CPU\"]}", TwinlyConfig.class);
 			ui.sessionDetails = new HashSet<>();
-			ui.sessionPins = SessionInfoField.defaultPins();
-			check(new SessionInfoView(236, false, true).height() > new SessionInfoView(236, false, false).height(), "compact scroll extent");
-			check(new SessionInfoView.Pins(236).height() == 11, "default pins fit one narrow row");
-			SessionInfoField.CPU.togglePin(ui.sessionPins);
-			SessionInfoField.CHUNK_MEMORY.togglePin(ui.sessionPins);
-			check(new SessionInfoView.Pins(236).height() == 0, "empty pins leave no row");
-			for (SessionInfoField field : SessionInfoField.values()) field.togglePin(ui.sessionPins);
-			check(ui.sessionPins.size() == 15, "pin only numeric fields");
+			ui.sessionTooltip = setup.sessionTooltip;
+			ui.sessionPins = setup.sessionPins;
+			check(new SessionInfoView(236, true).height() > new SessionInfoView(236, false).height(), "compact scroll extent");
+			check(SessionInfoField.pinned(ui.sessionTooltip).equals(EnumSet.of(SessionInfoField.CPU, SessionInfoField.ALLOCATIONS)),
+				"preserve both selected metrics, skip slot grids and unknown keys");
+			check(new SessionInfoView.Pins(236).height() == 11, "CPU and allocation rate fit on one narrow row");
+			SessionInfoField.CPU.togglePin(ui.sessionTooltip);
+			SessionInfoField.ALLOCATIONS.togglePin(ui.sessionTooltip);
+			check(new SessionInfoView.Pins(236).height() == 0, "no blank row when all metrics are off");
+			ui.sessionTooltip.clear();
+			for (SessionInfoField field : SessionInfoField.values()) field.togglePin(ui.sessionTooltip);
+			check(ui.sessionTooltip.size() == 15, "pin only numeric fields");
 			check(new SessionInfoView.Pins(236).height() == 88, "many pins wrap in compact view");
 			check(new SessionInfoView.Pins(484).height() < 88, "wide view reflows");
-			check(ui.sessionDetails.isEmpty() && ui.sessionTooltip.equals(SessionInfoField.defaults(true)), "pin isolation");
+			check(ui.sessionDetails.isEmpty() && ui.sessionPins.equals(java.util.Set.of("CPU")), "details and legacy pins preserved");
 			check(!ui.hudCpu && !ui.hudChunks && !ui.hudPackets, "pins do not change HUD");
-			ui.sessionPins.add("INVENTORY");
-			ui.sessionPins.add("FUTURE_FIELD");
 			var restored = gson.fromJson(gson.toJson(ui), TwinlyConfig.class);
-			check(SessionInfoField.pinned(restored.sessionPins).size() == 15, "ignore invalid pins");
-			SessionInfoField.BUFFER.togglePin(restored.sessionPins);
-			check(!SessionInfoField.pinned(restored.sessionPins).contains(SessionInfoField.BUFFER), "unpin one numeric metric");
+			check(SessionInfoField.pinned(restored.sessionTooltip).size() == 15, "save all numeric choices");
+			SessionInfoField.BUFFER.togglePin(restored.sessionTooltip);
+			check(!SessionInfoField.pinned(restored.sessionTooltip).contains(SessionInfoField.BUFFER), "unpin one numeric metric");
 		} finally {
 			ui.sessionDetails = savedDetails;
+			ui.sessionTooltip = savedSummary;
 			ui.sessionPins = savedPins;
 		}
 		Account account = new Account("local", Account.Type.OFFLINE, "Test", UUID.randomUUID());

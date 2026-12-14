@@ -24,12 +24,10 @@ public enum SessionInfoField {
 	}
 
 	// Persist names, not enum ordinals. Unknown fields from another version are ignored.
-	public static Set<String> defaults(boolean tooltip) {
-		EnumSet<SessionInfoField> fields = tooltip
-			? EnumSet.of(CPU, CHUNK_MEMORY, PING, CHUNKS, HEALTH, HUNGER)
-			: EnumSet.allOf(SessionInfoField.class);
+	public static Set<String> defaults(boolean compact) {
+		if (compact) return defaultPins();
 		Set<String> keys = new LinkedHashSet<>();
-		for (SessionInfoField field : fields) keys.add(field.name());
+		for (SessionInfoField field : values()) keys.add(field.name());
 		return keys;
 	}
 

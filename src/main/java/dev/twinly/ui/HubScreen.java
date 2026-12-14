@@ -89,7 +89,10 @@ public final class HubScreen extends TwinlyScreen {
 	}
 
 	void openModal(@Nullable HubModal m) {
-		if (modal != m) cancelDrag();
+		if (modal != m) {
+			cancelDrag();
+			inventory.cancelDistribution();
+		}
 		if (modal != null && modal != m) modal.closed();
 		modal = m;
 		focus(null);
@@ -279,10 +282,31 @@ public final class HubScreen extends TwinlyScreen {
 		}
 	}
 
+	void openChatLink(java.net.URI uri) {
+		clickUrlAction(minecraft, this, uri);
+	}
+
+	@Override
+	public boolean mouseScrolled(double guiX, double guiY, double dx, double dy) {
+		if (tab == Tab.SESSIONS && modal == null && inventory.scroll(this, dy)) return true;
+		return super.mouseScrolled(guiX, guiY, dx, dy);
+	}
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (modal instanceof HubChatModals.Chat chat && chat.click(event)) return true;
 		if (tab == Tab.SESSIONS && modal == null && inventory.click(this, event)) return true;
 		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		return inventory.drag(this, event) || super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		return inventory.release(this, event) || super.mouseReleased(event);
 	}
 
 	@Override

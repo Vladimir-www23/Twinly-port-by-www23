@@ -2,11 +2,7 @@ package dev.twinly.mixin;
 
 import dev.twinly.session.SessionManager;
 import net.minecraft.client.gui.components.ChatComponent;
-import net.minecraft.client.multiplayer.chat.GuiMessageSource;
-import net.minecraft.client.multiplayer.chat.GuiMessageTag;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MessageSignature;
-import org.jspecify.annotations.Nullable;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -18,8 +14,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ChatComponent.class)
 public abstract class ChatComponentMixin {
-	@Inject(method = "addMessage", at = @At("TAIL"))
-	private void twinly$onLine(Component message, @Nullable MessageSignature signature, GuiMessageSource source, @Nullable GuiMessageTag tag, CallbackInfo ci) {
-		SessionManager.onChat((ChatComponent) (Object) this, message);
+	// Capture the same filtered, decorated object that the HUD keeps. For example, Chat
+	// Patches can prepend a styled timestamp after the original packet has been received.
+	@Inject(method = "addMessageToQueue", at = @At("TAIL"))
+	private void twinly$onLine(GuiMessage line, CallbackInfo ci) {
+		SessionManager.onChat((ChatComponent) (Object) this, line.content());
 	}
 }

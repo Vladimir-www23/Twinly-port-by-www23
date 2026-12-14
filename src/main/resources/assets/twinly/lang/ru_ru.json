@@ -340,7 +340,7 @@
 	"twinly.accounts.rate_kib": "%s КиБ/с",
 	"twinly.accounts.rate_mib": "%s МиБ/с",
 	"twinly.info.settings": "Отображение данных",
-	"twinly.info.hover": "Подсказка",
+	"twinly.info.summary": "Под ником",
 	"twinly.info.disclosure": "Развёрнутые данные",
 	"twinly.info.full": "Показать полную информацию",
 	"twinly.info.configured": "Показать выбранные поля",

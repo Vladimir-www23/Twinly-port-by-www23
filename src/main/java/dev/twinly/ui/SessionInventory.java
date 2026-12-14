@@ -6,6 +6,7 @@ import dev.twinly.SessionInfoField;
 import dev.twinly.session.InventoryActions.Target;
 import dev.twinly.session.InventoryActions;
 import dev.twinly.session.Session;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -18,6 +19,7 @@ import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.Item;
@@ -31,8 +33,65 @@ final class SessionInventory {
 	private static final int SLOT = 19, GRID = SLOT * 9, CELL = SLOT - 1;
 	private @Nullable Target hovered;
 	private @Nullable Target editing;
-	private int slotX, slotY;
+	private record SlotHit(LocalPlayer player, int index, int x, int y) {}
+	private final List<SlotHit> cells = new ArrayList<>();
+	private int viewX, viewY, viewRight, viewBottom, dragButton;
+	private InventoryActions.@Nullable Distribution draft;
 
+	void viewport(int x, int y, int width, int height) {
+		viewX = x;
+		viewY = y;
+		viewRight = x + width;
+		viewBottom = y + height;
+	}
+
+
+	private final InventoryGestureSettings.Steps scrollSteps = new InventoryGestureSettings.Steps();
+	private @Nullable Target scrollOrigin;
+	private InventoryGestureSettings.@Nullable Wheel scrollMode;
+	private boolean gridVisible, hotbarVisible;
+
+	boolean scroll(HubScreen hub, double delta) {
+		if (dragging()) return true;
+		if (!pointed(hub) || !gridVisible || !SessionTransfers.supported(hovered.slot()) || delta == 0) {
+			scrollOrigin = null;
+			return false;
+		}
+		var mode = InventoryGestureSettings.wheel();
+		if (mode == null) {
+			scrollOrigin = null;
+			return false;
+		}
+		Target target = hovered;
+		if (!SessionTransfers.ready(target) || carrying()) {
+			scrollOrigin = null;
+			return true;
+		}
+		if (scrollOrigin == null || scrollOrigin.player() != target.player() || scrollOrigin.slot() != target.slot()
+				|| !scrollOrigin.current() || !mode.equals(scrollMode)) scrollSteps.reset();
+		scrollMode = mode;
+		scrollOrigin = target;
+		int steps = scrollSteps.take(delta, mode.alwaysOne());
+		if (steps != 0) {
+			transfer(target, Math.abs(steps), mode.push(steps, !SessionTransfers.inGrid(target.slot())), mode.reverseSearch());
+		}
+		return true;
+	}
+
+	private void transfer(Target target, int count, boolean push, boolean reverseSearch) {
+		if (!SessionTransfers.ready(target) || carrying()) return;
+		if (editing != null && editing.player() != target.player()) {
+			// Do not implicitly close a different account's crafting grid on a wheel event.
+			if (!editing.player().inventoryMenu.getCraftSlots().isEmpty()) return;
+		}
+		editing = target;
+		for (int i = 0; i < count; i++) {
+			if (!SessionTransfers.moveOne(target, push, reverseSearch, hotbarVisible)) break;
+			target = Target.capture(target.session(), target.player(), target.slot());
+		}
+		// A second wheel event may arrive before the next rendered frame.
+		hovered = scrollOrigin = target;
+	}
 	static int height(EnumSet<SessionInfoField> fields, int width) {
 		int gridHeight = gridHeight(fields);
 		if (!fields.contains(SessionInfoField.INVENTORY) && !fields.contains(SessionInfoField.HOTBAR)) return gridHeight;
@@ -53,7 +112,9 @@ final class SessionInventory {
 	}
 
 	void beginFrame() {
+		cells.clear();
 		hovered = null;
+		if (draft != null && !draft.current()) draft = null;
 		if (editing != null && !InventoryActions.available(editing.session(), editing.player())) editing = null;
 	}
 
@@ -106,6 +167,10 @@ final class SessionInventory {
 					left + i * SLOT, top + 12, i == player.getInventory().getSelectedSlot());
 			}
 		}
+		if (hub.inventory.hovered != null && hub.inventory.hovered.player() == player) {
+			hub.inventory.gridVisible = main;
+			hub.inventory.hotbarVisible = hotbar;
+		}
 		if (main || hotbar) {
 			InventoryLegend.layout(width, GRID, gridHeight(fields))
 				.draw(hub, g, x, y, InventoryActions.available(session, player));
@@ -121,16 +186,18 @@ final class SessionInventory {
 		var slot = player.inventoryMenu.getSlot(index);
 		var stack = slot.getItem();
 		boolean over = !hub.hasModal() && hub.hovered(x, y, CELL, CELL);
-		cell(g, player, stack, index, x, y, selected, over);
-		if (stack.isEmpty()) {
+		SessionInventory inv = hub.inventory;
+		if (!hub.hasModal() && y < inv.viewBottom && y + CELL > inv.viewY) {
+			inv.cells.add(new SlotHit(player, index, x, y));
+		}
+		ItemStack shown = inv.draft == null ? stack : inv.draft.preview(player, index, stack);
+		cell(g, player, shown, index, x, y, selected, over || shown != stack);
+		if (shown.isEmpty()) {
 			var icon = slot.getNoItemIcon();
 			if (icon != null) g.blitSprite(RenderPipelines.GUI_TEXTURED, icon, x + 1, y + 1, 16, 16, 0x99FFFFFF);
 		}
 		if (over) {
-			SessionInventory inv = hub.inventory;
 			inv.hovered = Target.capture(session, player, index);
-			inv.slotX = x;
-			inv.slotY = y;
 			if (!stack.isEmpty() && !inv.carrying()) tooltip(hub, g, player, stack);
 		}
 	}
@@ -179,35 +246,138 @@ final class SessionInventory {
 	void drawCursor(HubScreen hub, GuiGraphicsExtractor g) {
 		if (!hub.hasModal() && carrying()) {
 			LocalPlayer p = editing.player();
-			item(g, p, p.inventoryMenu.getCarried(), 0, hub.mouseX - 9, hub.mouseY - 9);
+			ItemStack cursor = draft == null ? p.inventoryMenu.getCarried() : draft.remainder();
+			if (!cursor.isEmpty()) item(g, p, cursor, 0, hub.mouseX - 9, hub.mouseY - 9);
 		}
 	}
 
-	/** Recheck the pointer as well as the menu: the player can move it between draw and press. */
-	private boolean pointed(HubScreen hub) {
-		if (hovered == null || hub.mc().gui.screen() != hub || hub.hasModal() || hub.focused != null) return false;
-		double x = Gfx.mouseX(hub.ui), y = Gfx.mouseY(hub.ui);
-		return x >= slotX && x < slotX + CELL && y >= slotY && y < slotY + CELL;
+	/** Recheck the rendered viewport: a pointer or number-key event may precede the next draw. */
+	private @Nullable SlotHit cellAt(HubScreen hub) {
+		if (hub.mc().gui.screen() != hub || hub.hasModal() || hub.focused != null) return null;
+		double mx = Gfx.mouseX(hub.ui), my = Gfx.mouseY(hub.ui);
+		if (mx < viewX || my < viewY || mx >= viewRight || my >= viewBottom) return null;
+		for (SlotHit cell : cells) {
+			if (mx >= cell.x && my >= cell.y && mx < cell.x + CELL && my < cell.y + CELL) return cell;
+		}
+		return null;
 	}
 
-	boolean key(HubScreen hub, KeyEvent event) {
-		if (!pointed(hub) || !hub.mc().options.keyDrop.matches(event)) return false;
-		submit(ContainerInput.THROW, event.hasControlDown() ? 1 : 0);
+	private boolean pointed(HubScreen hub) {
+		SlotHit cell = cellAt(hub);
+		return hovered != null && cell != null && hovered.player() == cell.player && hovered.slot() == cell.index;
+	}
+
+	boolean dragging() {
+		return draft != null;
+	}
+
+	boolean cancelDistribution() {
+		if (draft == null) return false;
+		draft = null;
 		return true;
 	}
 
+	boolean key(HubScreen hub, KeyEvent event) {
+		if (dragging()) {
+			if (event.key() == InputConstants.KEY_ESCAPE) cancelDistribution();
+			return true;
+		}
+		int key = event.key();
+		boolean number = (key >= InputConstants.KEY_1 && key <= InputConstants.KEY_9)
+			|| (key >= InputConstants.KEY_NUMPAD1 && key <= InputConstants.KEY_NUMPAD9);
+		if (!pointed(hub)) return number && cellAt(hub) != null;
+		var options = hub.mc().options;
+		if (options.keyDrop.matches(event)) {
+			submit(ContainerInput.THROW, event.hasControlDown() ? 1 : 0);
+			return true;
+		}
+		if (options.keySwapOffhand.matches(event)) {
+			submit(ContainerInput.SWAP, Inventory.SLOT_OFFHAND);
+			return true;
+		}
+		for (int i = 0; i < options.keyHotbarSlots.length; i++) {
+			if (options.keyHotbarSlots[i].matches(event)) {
+				submit(ContainerInput.SWAP, i);
+				return true;
+			}
+		}
+		// A rebound number key over the inventory must not accidentally switch accounts.
+		return number;
+	}
+
 	boolean click(HubScreen hub, MouseButtonEvent event) {
+		if (dragging()) return true;
 		if (!pointed(hub)) {
+			if (cellAt(hub) != null) return true;
 			if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) finish();
 			return false;
 		}
+		if (editing != null && editing.player() != hovered.player() && carrying()) return true;
+		scrollOrigin = null;
+		if (gridVisible && SessionTransfers.supported(hovered.slot()) && hovered.carried().isEmpty()
+				&& InventoryGestureSettings.singleTransfer(event)) {
+			// The client's one-item shortcut delegates the final item to vanilla quick move.
+			if (hovered.item().getCount() == 1 && hotbarVisible) submit(ContainerInput.QUICK_MOVE, 0);
+			else transfer(hovered, 1, true, false);
+			return true;
+		}
 		boolean right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT;
-		if (right && hovered.item().is(ItemTags.SHULKER_BOXES)) {
-			if (!carrying() && hovered.current()) hub.openModal(new BoxPreview(hub, hovered));
-		} else if (event.button() == InputConstants.MOUSE_BUTTON_LEFT || right) {
-			submit(ContainerInput.PICKUP, right ? 1 : 0);
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT || right) {
+			if (!hovered.carried().isEmpty()) {
+				if (editing != null && editing.player() == hovered.player() && hovered.current()
+						&& InventoryActions.available(hovered.session(), hovered.player())) {
+					dragButton = event.button();
+					draft = new InventoryActions.Distribution(hovered, right);
+				}
+			} else if (event.hasShiftDown()) {
+				submit(ContainerInput.QUICK_MOVE, right ? 1 : 0);
+			} else if (right && hovered.item().is(ItemTags.SHULKER_BOXES)) {
+				if (!carrying() && hovered.current()) hub.openModal(new BoxPreview(hub, hovered));
+			} else {
+				submit(ContainerInput.PICKUP, right ? 1 : 0);
+			}
 		} else if (hub.mc().options.keyDrop.matchesMouse(event)) {
 			submit(ContainerInput.THROW, event.hasControlDown() ? 1 : 0);
+		} else if (hub.mc().options.keySwapOffhand.matchesMouse(event)) {
+			submit(ContainerInput.SWAP, Inventory.SLOT_OFFHAND);
+		} else {
+			var keys = hub.mc().options.keyHotbarSlots;
+			for (int i = 0; i < keys.length; i++) {
+				if (keys[i].matchesMouse(event)) {
+					submit(ContainerInput.SWAP, i);
+					break;
+				}
+			}
+		}
+		return true;
+	}
+
+	// Pointer events can arrive between two renders. Resolve against the last visible layout,
+	// never against obscured rows, and never against another session's inventory.
+	private int visit(HubScreen hub) {
+		SlotHit cell = cellAt(hub);
+		if (draft == null || editing == null || cell == null || cell.player != editing.player()) return -1;
+		draft.include(Target.capture(editing.session(), editing.player(), cell.index));
+		return cell.index;
+	}
+
+	boolean drag(HubScreen hub, MouseButtonEvent event) {
+		if (draft == null) return false;
+		if (event.button() == dragButton) visit(hub);
+		return true;
+	}
+
+	boolean release(HubScreen hub, MouseButtonEvent event) {
+		if (draft == null) return false;
+		InventoryActions.Distribution gesture = draft;
+		try {
+			if (event.button() == dragButton && hub.mc().gui.screen() == hub && !hub.hasModal() && hub.focused == null) {
+				int end = visit(hub);
+				gesture.release(end);
+				hovered = null;
+			}
+		} finally {
+			draft = null;
 		}
 		return true;
 	}
@@ -225,6 +395,9 @@ final class SessionInventory {
 	}
 
 	void finish() {
+		draft = null;
+		cells.clear();
+		scrollOrigin = null;
 		Target last = editing;
 		hovered = editing = null;
 		if (last != null) InventoryActions.finish(last.session(), last.player());

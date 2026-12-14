@@ -1,9 +1,13 @@
 package dev.twinly.session;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.Slot;
@@ -57,11 +61,20 @@ public final class InventoryActions {
 		/** True means handed to vanilla, not a server receipt. Its normal prediction/reconciliation applies. */
 		public boolean submit(ContainerInput input, int button) {
 			if (SessionManager.inBackground() || !available(session, player) || !current()) return false;
-			if ((input != ContainerInput.PICKUP && input != ContainerInput.THROW) || (button != 0 && button != 1)) return false;
 			Slot target = player.inventoryMenu.getSlot(slot);
-			if (input == ContainerInput.THROW && (!carried.isEmpty() || item.isEmpty()
-					|| !target.mayPickup(player) || !player.canDropItems())) return false;
-			if (input == ContainerInput.PICKUP && carried.isEmpty() && item.isEmpty()) return false;
+			if (input == ContainerInput.SWAP) {
+				if (!carried.isEmpty() || (!Inventory.isHotbarSlot(button) && button != Inventory.SLOT_OFFHAND)) return false;
+				int other = button == Inventory.SLOT_OFFHAND ? InventoryMenu.SHIELD_SLOT : InventoryMenu.USE_ROW_SLOT_START + button;
+				if (slot == other || (!item.isEmpty() && !target.mayPickup(player))) return false;
+				ItemStack incoming = player.inventoryMenu.getSlot(other).getItem();
+				if (incoming.isEmpty() ? item.isEmpty() : !target.mayPlace(incoming)) return false;
+			} else {
+				if (button != 0 && button != 1) return false;
+				if (input == ContainerInput.THROW || input == ContainerInput.QUICK_MOVE) {
+					if (!carried.isEmpty() || item.isEmpty() || !target.mayPickup(player)
+							|| (input == ContainerInput.THROW && !player.canDropItems())) return false;
+				} else if (input != ContainerInput.PICKUP || (carried.isEmpty() && item.isEmpty())) return false;
+			}
 			boolean[] submitted = {false};
 			SessionManager.runIn(session, () -> {
 				Minecraft mc = Minecraft.getInstance();
@@ -71,6 +84,86 @@ public final class InventoryActions {
 				submitted[0] = true;
 			});
 			return submitted[0];
+		}
+	}
+
+	/**
+	 * One physical drag. No menu input is sent until release. The entire selection must still
+	 * match the rendered player, menu version, cursor and slot contents before starting vanilla's
+	 * three-phase transaction; never leave a QUICK_CRAFT open between ticks or across sessions.
+	 */
+	public static final class Distribution {
+		private final Target start;
+		private final int type;
+		private final Map<Integer, Target> slots = new LinkedHashMap<>();
+
+		public Distribution(Target start, boolean right) {
+			this.start = start;
+			type = right ? AbstractContainerMenu.QUICKCRAFT_TYPE_GREEDY : AbstractContainerMenu.QUICKCRAFT_TYPE_CHARITABLE;
+			include(start);
+		}
+
+		private boolean eligible(Target target) {
+			if (target.session != start.session || target.player != start.player || !target.current()) return false;
+			InventoryMenu menu = start.player.inventoryMenu;
+			Slot slot = menu.getSlot(target.slot);
+			return AbstractContainerMenu.canItemQuickReplace(slot, start.carried, true)
+				&& target.item.getCount() < slot.getMaxStackSize(start.carried)
+				&& slot.mayPlace(start.carried) && menu.canDragTo(slot);
+		}
+
+		public void include(Target target) {
+			if (slots.size() < start.carried.getCount() && !slots.containsKey(target.slot) && eligible(target)) {
+				slots.put(target.slot, target);
+			}
+		}
+
+		public boolean current() {
+			return !start.carried.isEmpty() && start.current() && available(start.session, start.player)
+				&& slots.values().stream().allMatch(this::eligible);
+		}
+
+		private int added(Target t) {
+			int perSlot = AbstractContainerMenu.getQuickCraftPlaceCount(slots.size(), type, start.carried);
+			int limit = start.player.inventoryMenu.getSlot(t.slot).getMaxStackSize(start.carried);
+			return Math.min(perSlot, limit - t.item.getCount());
+		}
+
+		public ItemStack preview(LocalPlayer player, int index, ItemStack original) {
+			Target t = slots.get(index);
+			if (player != start.player || t == null || slots.size() < 2) return original;
+			return start.carried.copyWithCount(t.item.getCount() + added(t));
+		}
+
+		public ItemStack remainder() {
+			if (slots.size() < 2) return start.carried;
+			int count = start.carried.getCount();
+			for (Target t : slots.values()) count -= added(t);
+			return start.carried.copyWithCount(count);
+		}
+
+		public void release(int releasedSlot) {
+			if (SessionManager.inBackground() || !current()) return;
+			if (slots.size() < 2) {
+				// A regular click (including swapping unlike items) remains a regular click.
+				Target single = slots.isEmpty() ? start : slots.values().iterator().next();
+				if (releasedSlot == single.slot || (releasedSlot >= 0 && !slots.isEmpty() && start.carried.getCount() == 1)) {
+					single.submit(ContainerInput.PICKUP, type);
+				}
+				return;
+			}
+			SessionManager.runIn(start.session, () -> {
+				Minecraft mc = Minecraft.getInstance();
+				if (!inTargetContext(mc, start.session, start.player) || !current()) return;
+				send(mc, AbstractContainerMenu.SLOT_CLICKED_OUTSIDE, AbstractContainerMenu.QUICKCRAFT_HEADER_START);
+				for (int index : slots.keySet()) send(mc, index, AbstractContainerMenu.QUICKCRAFT_HEADER_CONTINUE);
+				send(mc, AbstractContainerMenu.SLOT_CLICKED_OUTSIDE, AbstractContainerMenu.QUICKCRAFT_HEADER_END);
+			});
+		}
+
+		private void send(Minecraft mc, int slot, int phase) {
+			mc.gameMode.handleContainerInput(start.player.inventoryMenu.containerId, slot,
+				AbstractContainerMenu.getQuickcraftMask(phase, type), ContainerInput.QUICK_CRAFT, start.player);
 		}
 	}
 

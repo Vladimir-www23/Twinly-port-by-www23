@@ -1,39 +1,39 @@
 package dev.twinly.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.suggestion.Suggestion;
 import dev.twinly.L10n;
 import dev.twinly.TwinlyClient;
+import dev.twinly.TwinlyConfig;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionManager;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Date;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.protocol.common.ServerboundCustomClickActionPacket;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.StringUtil;
 import org.jspecify.annotations.Nullable;
 
 final class HubChatModals {
 	private HubChatModals() {}
 
 	static final class Chat implements HubModal {
-		private static final SimpleDateFormat TIME = new SimpleDateFormat("HH:mm");
-		private static final int LINE_H = 10;
-
 		private final HubScreen hub;
 		private final Session session;
 		private final TwinlyScreen.TextField input = new TwinlyScreen.TextField(256, HubScreen::chatChar);
-		private List<String[]> rows = List.of();
-		private Session.@Nullable ChatLine builtLast;
-		private int builtSize = -1;
-		private float builtW;
-		private int builtHeight;
+		private final StyledChatLog history;
+		private final PercentControl.Slider chatScale;
 		private List<Suggestion> completions = List.of();
 		private @Nullable ClientPacketListener completionListener;
 		private String completionInput = "";
@@ -45,6 +45,8 @@ final class HubChatModals {
 		Chat(HubScreen hub, Session session) {
 			this.hub = hub;
 			this.session = session;
+			history = new StyledChatLog(hub);
+			chatScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().chatScalePercent = value);
 			input.onEnter = this::send;
 			input.onTab = this::complete;
 			input.onChange = this::clearCompletions;
@@ -59,12 +61,12 @@ final class HubChatModals {
 
 		@Override
 		public int width() {
-			return 460;
+			return Math.max(460, hub.uiW - 32);
 		}
 
 		@Override
 		public int height() {
-			return 320;
+			return Math.max(320, hub.uiH - 32);
 		}
 
 		@Override
@@ -142,54 +144,87 @@ final class HubChatModals {
 			}
 		}
 
-		private void rebuild(List<Session.ChatLine> log, float w) {
-			List<String[]> out = new ArrayList<>();
-			float textW = w - Gfx.width("00:00", Gfx.R, 7) - 8;
-			for (Session.ChatLine line : log) {
-				List<String> wrapped = Gfx.wrapChat(line.text().getString(), Gfx.R, 7, textW);
-				for (int i = 0; i < wrapped.size(); i++) {
-					out.add(new String[] {i == 0 ? TIME.format(new Date(line.at())) : "", wrapped.get(i)});
-				}
+		private void insert(String text, boolean replace) {
+			String clean = StringUtil.filterText(text);
+			input.value = StringUtil.trimChatMessage(replace ? clean : input.value + clean);
+			clearCompletions();
+			hub.focus(input);
+		}
+
+		boolean click(MouseButtonEvent event) {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || hub.dragging(chatScale)
+					|| hub.mc().gui.screen() != hub || !hub.isModal(this) || SessionManager.inBackground()) return false;
+			var hit = history.find(event);
+			if (hit == null) return false;
+			var style = hit.style();
+			var listener = session.listener();
+			var player = session.player();
+			if (listener == null || player == null || !hit.line().from(listener) || !session.isPlayable()
+					|| session.closed || player.connection != listener || !listener.getConnection().isConnected()
+					|| SessionManager.byConnection(listener.getConnection()) != session) return true;
+
+			// A Shift-click inserts text only. It must not fall through to a command.
+			if (event.hasShiftDown()) {
+				if (style.getInsertion() != null) insert(style.getInsertion(), false);
+				return true;
 			}
-			rows = out;
-			builtLast = log.isEmpty() ? null : log.getLast();
-			builtSize = log.size();
-			builtW = w;
+			switch (style.getClickEvent()) {
+				case ClickEvent.SuggestCommand suggest -> insert(suggest.command(), true);
+				case ClickEvent.RunCommand run -> {
+					String command = Commands.trimOptionalPrefix(run.command());
+					if (player.chatAbilities().canSendCommands() && !command.isBlank() && command.length() <= 256
+							&& command.equals(StringUtil.filterText(command))) {
+						// The selected listener owns the command tree, outgoing packet and
+						// confirmation callback. Keep the confirmation screen on the visible
+						// UI thread; runIn would park that screen in the other account.
+						listener.sendUnattendedCommand(command, hub);
+					}
+				}
+				case ClickEvent.OpenUrl link -> {
+					String scheme = link.uri().getScheme();
+					if ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) hub.openChatLink(link.uri());
+				}
+				case ClickEvent.CopyToClipboard copy -> hub.mc().keyboardHandler.setClipboard(copy.value());
+				case ClickEvent.Custom custom -> {
+					if (!custom.id().equals(ChatComponent.QUEUE_EXPAND_ID)
+							&& !custom.id().equals(ChatComponent.GO_TO_RESTRICTIONS_SCREEN)) {
+						listener.send(new ServerboundCustomClickActionPacket(custom.id(), custom.payload()));
+					}
+				}
+				case ClickEvent.ShowDialog dialog -> {
+					// A vanilla dialog can submit further actions through the visible player.
+					if (session.isActive()) listener.showDialog(dialog.dialog(), hub);
+				}
+				case null, default -> { /* Never open local files or route a book action to another UI. */ }
+			}
+			return true;
+		}
+
+		private void header(GuiGraphicsExtractor g, int x, int y, int w) {
+			int right = x + w - 36;
+			int track = Math.clamp(w / 6, 44, 86);
+			int left = right - track - 77;
+			String label = L10n.t("twinly.hud_edit.scale");
+			int labelWidth = Math.round(Gfx.width(label, Gfx.S, 7));
+			if (left - labelWidth > x + 128) {
+				HubScreen.captionRight(g, label, left - 6, y + 18);
+				left -= labelWidth + 6;
+			}
+			String title = L10n.t("twinly.chat.title", session.name());
+			hub.modalHeader(g, x, y, w, Gfx.ellipsize(title, Gfx.S, 10, Math.max(1, left - x - 24)));
+			chatScale.draw(g, right, y + 18, track, TwinlyConfig.get().chatScalePercent);
 		}
 
 		@Override
 		public void draw(GuiGraphicsExtractor g, int x, int y, int w, int h) {
 			session.unreadChat = 0;
-			hub.modalHeader(g, x, y, w, L10n.t("twinly.chat.title", session.name()));
+			header(g, x, y, w);
 			int ix = x + 16, iw = w - 32;
 			int top = y + 36, bottom = y + h - 39;
 			boolean showCompletions = input.value.startsWith("/") && session.isPlayable();
 			int visibleCompletions = showCompletions ? Math.min(Math.min(4, completions.size()), Math.max(0, (bottom - top - 30) / 14)) : 0;
 			if (showCompletions) bottom -= 12 + visibleCompletions * 14;
-			List<Session.ChatLine> log = session.chatLog();
-			Session.@Nullable ChatLine last = log.isEmpty() ? null : log.getLast();
-			int height = bottom - top;
-			boolean contentChanged = last != builtLast || log.size() != builtSize || iw != builtW;
-			if (contentChanged || height != builtHeight) {
-				boolean follow = hub.atScrollEnd("chat", rows.size() * LINE_H, builtHeight);
-				if (contentChanged) rebuild(log, iw);
-				builtHeight = height;
-				if (follow) hub.scrollToEnd("chat");
-			}
-			if (rows.isEmpty()) {
-				Gfx.textCenter(g, L10n.t("twinly.chat.empty"), Gfx.R, 8, x + w / 2f, (top + bottom) / 2f, Theme.TEXT_DIM);
-			} else {
-				float timeW = Gfx.width("00:00", Gfx.R, 7) + 8;
-				float off = hub.beginScroll(g, "chat", ix, top, iw, bottom - top, rows.size() * LINE_H);
-				for (int i = 0; i < rows.size(); i++) {
-					float ry = top + i * LINE_H - off;
-					if (ry + LINE_H < top || ry > bottom) continue;
-					String[] row = rows.get(i);
-					if (!row[0].isEmpty()) Gfx.textMid(g, row[0], Gfx.R, 7, ix, ry + LINE_H / 2f, Theme.TEXT_MUTED);
-					Gfx.textMid(g, row[1], Gfx.R, 7, ix + timeW, ry + LINE_H / 2f, Theme.TEXT);
-				}
-				hub.endScroll(g, "chat", ix, top, iw, bottom - top, ix + iw + 6);
-			}
+			history.draw(g, session.chatLog(), ix, top, iw, bottom - top);
 			if (showCompletions) {
 				String hint = L10n.t(completionPending ? "twinly.chat.completion_wait" : completionEmpty ? "twinly.chat.completion_empty" : "twinly.chat.completion_hint");
 				HubScreen.caption(g, hint, ix, bottom + 6);

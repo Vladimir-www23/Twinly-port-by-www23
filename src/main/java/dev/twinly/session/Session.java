@@ -2,6 +2,7 @@ package dev.twinly.session;
 
 import dev.twinly.L10n;
 import dev.twinly.account.Account;
+import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -95,7 +96,12 @@ public final class Session {
 	private final ArrayDeque<ChatLine> chatLog = new ArrayDeque<>();
 	private static final int CHAT_LOG = 200;
 
-	public record ChatLine(long at, Component text) {}
+	/** Old scrollback must never send commands through a replacement connection. */
+	public record ChatLine(long at, Component text, WeakReference<ClientPacketListener> origin) {
+		public boolean from(@Nullable ClientPacketListener listener) {
+			return listener != null && origin.get() == listener;
+		}
+	}
 
 	// Load counters: cheap enough to keep always on, read by the hub tooltip.
 	final SessionLoad load = new SessionLoad();
@@ -214,7 +220,7 @@ public final class Session {
 
 	void recordChat(Component message) {
 		if (chatLog.size() == CHAT_LOG) chatLog.removeFirst();
-		chatLog.addLast(new ChatLine(System.currentTimeMillis(), message));
+		chatLog.addLast(new ChatLine(System.currentTimeMillis(), message, new WeakReference<>(listener())));
 	}
 
 	void recordTick(long nanos) {

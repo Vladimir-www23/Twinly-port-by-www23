@@ -340,7 +340,7 @@
 	"twinly.accounts.rate_kib": "%s KiB/s",
 	"twinly.accounts.rate_mib": "%s MiB/s",
 	"twinly.info.settings": "Display data",
-	"twinly.info.hover": "Tooltip",
+	"twinly.info.summary": "Under name",
 	"twinly.info.disclosure": "Expanded data",
 	"twinly.info.full": "Show full information",
 	"twinly.info.configured": "Show selected fields",

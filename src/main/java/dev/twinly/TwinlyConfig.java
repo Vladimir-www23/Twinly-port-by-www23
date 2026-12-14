@@ -16,9 +16,10 @@ public final class TwinlyConfig {
 	private static TwinlyConfig instance = new TwinlyConfig();
 
 	public boolean hud = true;
+	/** First display column: numeric fields below the name. Keep its 1.3 JSON key. */
 	public Set<String> sessionTooltip = SessionInfoField.defaults(true);
 	public Set<String> sessionDetails = SessionInfoField.defaults(false);
-	/** Small line in Sessions only; independent of hover, expanded fields and the in-game HUD. */
+	/** Preserve the old, separate pins when saving for a 1.3 rollback. Not a second selection in 1.4. */
 	public Set<String> sessionPins = SessionInfoField.defaultPins();
 	public boolean notifications = true;
 	public boolean notifyMentions = true;
@@ -50,6 +51,8 @@ public final class TwinlyConfig {
 	public HudAlignment hudAlignment = HudAlignment.JUSTIFIED;
 	public Theme.Palette palette = Theme.Palette.BLUE;
 	public MenuPalettes menuPalettes = new MenuPalettes();
+	/** Only the message area of a session chat, never the HUD or vanilla chat. */
+	public int chatScalePercent = 40;
 	public int hubScalePercent = 100;
 	public int notificationScalePercent = 100;
 
@@ -94,6 +97,7 @@ public final class TwinlyConfig {
 			instance.notificationScalePercent = UiScale.clamp(instance.notificationScalePercent);
 			instance.setHudScalePercent(instance.hudScalePercent);
 		}
+		instance.chatScalePercent = UiScale.clamp(instance.chatScalePercent);
 		instance.hudX = Math.max(0, Math.min(instance.hudX, 1));
 		instance.hudY = Math.max(0, Math.min(instance.hudY, 1));
 		if (!PingThresholds.valid(instance.hudPingThresholdsMs)) instance.hudPingThresholdsMs = PingThresholds.defaults();

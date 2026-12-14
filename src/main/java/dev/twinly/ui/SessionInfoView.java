@@ -8,38 +8,29 @@ import dev.twinly.session.SessionLoad;
 import java.util.EnumSet;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shared compact layout for the disclosure and the nickname tooltip. Reads the displayed
+ * Compact metrics below the name and the separate expanded view. Reads the displayed
  * Session, never the currently controlled player, without swapping the client world.
  */
 final class SessionInfoView {
-	private static final int LINE = 11, SLOT = 19, PADDING = 8;
-	private static final EquipmentSlot[] ARMOR = {
-		EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
-	};
+	private static final int LINE = 11, DETAIL_LINE = 14, PADDING = 8;
 	private static final String UNKNOWN = "—";
 
 	private final EnumSet<SessionInfoField> fields;
-	private final int lineHeight;
 	private final int metricHeight;
 	private final int inventoryHeight;
 
-	SessionInfoView(int width, boolean hover, boolean full) {
-		TwinlyConfig config = TwinlyConfig.get();
-		fields = SessionInfoField.selected(hover ? config.sessionTooltip : config.sessionDetails, full);
-		lineHeight = hover ? LINE : 14;
-		int rows = 0, metrics = 0;
+	SessionInfoView(int width, boolean full) {
+		fields = SessionInfoField.selected(TwinlyConfig.get().sessionDetails, full);
+		int metrics = 0;
 		for (SessionInfoField field : fields) {
 			if (field.slotRows == 0) metrics++;
-			else rows += field.slotRows;
 		}
-		metricHeight = (metrics + 1) / 2 * lineHeight;
-		inventoryHeight = hover ? rows * SLOT : SessionInventory.height(fields, width - 2 * PADDING);
+		metricHeight = (metrics + 1) / 2 * DETAIL_LINE;
+		inventoryHeight = SessionInventory.height(fields, width - 2 * PADDING);
 	}
 
 	int height() {
@@ -48,15 +39,16 @@ final class SessionInfoView {
 
 	/** Persistent view shared by all rows, but every value is read from its own connection. */
 	static final class Pins {
+		private static final int INSET = 55; // Same left edge as the name, after the face.
 		private final EnumSet<SessionInfoField> fields;
 		private final int columns, cellWidth;
 
 		Pins(int width) {
-			fields = SessionInfoField.pinned(TwinlyConfig.get().sessionPins);
+			fields = SessionInfoField.pinned(TwinlyConfig.get().sessionTooltip);
 			// Two typical pins fit even at minimum width. Wrap excess pins inside this row
 			// rather than obscuring other sessions or hiding a pinned value behind an ellipsis.
-			int available = width - 40;
-			columns = Math.max(1, available / 96);
+			int available = width - INSET - 6;
+			columns = Math.max(1, Math.min(fields.size(), available / 87));
 			cellWidth = available / columns;
 		}
 
@@ -67,12 +59,12 @@ final class SessionInfoView {
 		void draw(HubScreen hub, GuiGraphicsExtractor g, Session session, int x, int y) {
 			var player = session.isPlayable() ? session.player() : null;
 			SessionLoad.Sample sample = null;
-			int index = 0, left = x + 34;
+			int index = 0, left = x + INSET;
 			for (SessionInfoField field : fields) {
 				if (player != null && sample == null && needsLoad(field)) sample = session.loadMetrics();
 				String value = player == null ? UNKNOWN : metric(hub, session, player, field, sample);
 				String label = L10n.t(field.key + "_short");
-				if (index % columns == 0) left = x + 34;
+				if (index % columns == 0) left = x + INSET;
 				int top = y + index / columns * LINE;
 				float room = cellWidth - Gfx.width(value, Gfx.S, 7) - 12;
 				String shown = Gfx.ellipsize(label, Gfx.R, 7, room);
@@ -93,7 +85,7 @@ final class SessionInfoView {
 	}
 
 	private static void pin(HubScreen hub, GuiGraphicsExtractor g, SessionInfoField field, int x, int y) {
-		var pins = TwinlyConfig.get().sessionPins;
+		var pins = TwinlyConfig.get().sessionTooltip;
 		boolean on = pins.contains(field.name());
 		if (on) Gfx.round(g, x, y, 12, 12, 3, Theme.ACCENT_SOFT);
 		hub.iconButton(g, x, y, 12, on ? Icon.PINNED : Icon.PIN, on ? Theme.ACCENT_HI : Theme.TEXT_DIM,
@@ -103,20 +95,7 @@ final class SessionInfoView {
 			});
 	}
 
-	static void tooltip(HubScreen hub, GuiGraphicsExtractor g, Session session) {
-		int w = Math.min(338, hub.uiW - 10);
-		SessionInfoView view = new SessionInfoView(w, true, false);
-		if (view.fields.isEmpty()) return;
-		int h = view.height() + 18;
-		int x = Math.clamp(hub.mouseX + 9, 4, hub.uiW - w - 4);
-		int y = hub.mouseY + 11 + h <= hub.uiH - 4 ? hub.mouseY + 11 : Math.max(4, hub.mouseY - h - 7);
-		Gfx.panel(g, x, y, w, h, 6, Theme.PANEL, 0x46FFFFFF);
-		String title = session.name() + "  ·  " + session.serverAddress();
-		Gfx.textMid(g, Gfx.ellipsize(title, Gfx.S, 8, w - 16), Gfx.S, 8, x + PADDING, y + 10, Theme.ACCENT_HI);
-		view.draw(hub, g, session, x, y + 18, w, false);
-	}
-
-	void draw(HubScreen hub, GuiGraphicsExtractor g, Session session, int x, int y, int w, boolean interactive) {
+	void draw(HubScreen hub, GuiGraphicsExtractor g, Session session, int x, int y, int w) {
 		x += PADDING;
 		y += 2;
 		w -= PADDING * 2;
@@ -126,32 +105,26 @@ final class SessionInfoView {
 		SessionLoad.Sample load = null;
 		int index = 0;
 		for (SessionInfoField field : fields) {
-			if (field.slotRows != 0) {
-				if (!interactive) {
-					previewSlots(g, player, field, x, slotY, w);
-					slotY += field.slotRows * SLOT;
-				}
-				continue;
-			}
+			if (field.slotRows != 0) continue;
 			if (load == null && player != null && needsLoad(field)) load = session.loadMetrics();
 			int left = x + index % 2 * (colWidth + 14);
-			int top = y + index / 2 * lineHeight;
-			int labelX = left + (interactive ? 14 : 0);
-			int mid = top + lineHeight / 2;
-			if (interactive && !hub.hasModal()) pin(hub, g, field, left, top + 1);
+			int top = y + index / 2 * DETAIL_LINE;
+			int labelX = left + 14;
+			int mid = top + DETAIL_LINE / 2;
+			if (!hub.hasModal()) pin(hub, g, field, left, top + 1);
 			String value = player == null ? UNKNOWN : metric(hub, session, player, field, load);
 			float labelMax = left + colWidth - labelX - Gfx.width(value, Gfx.S, 7) - 5;
 			String label = Gfx.ellipsize(L10n.t(field.key), Gfx.R, 7, labelMax);
 			Gfx.textMid(g, label, Gfx.R, 7, labelX, mid, Theme.TEXT_DIM);
 			Gfx.textRight(g, value, Gfx.S, 7, left + colWidth, mid, Theme.TEXT);
-			if (interactive && !hub.hasModal() && hub.hovered(labelX, mid - 5,
+			if (!hub.hasModal() && hub.hovered(labelX, mid - 5,
 					Math.round(Gfx.width(label, Gfx.R, 7)), 10)) {
 				hub.tooltip(L10n.t(field.key + "_hint") + ": " + value);
 			}
 			index++;
 		}
 		// Always below both metric columns. The inventory owns centering, hit testing and tooltips.
-		if (interactive && inventoryHeight > 0) SessionInventory.draw(hub, g, session, fields, x, slotY, w);
+		if (inventoryHeight > 0) SessionInventory.draw(hub, g, session, fields, x, slotY, w);
 	}
 
 	private static String metric(HubScreen hub, Session s, LocalPlayer p, SessionInfoField field, SessionLoad.@Nullable Sample load) {
@@ -188,43 +161,5 @@ final class SessionInfoView {
 
 	private static String points(float hp) {
 		return hp == (int) hp ? Integer.toString((int) hp) : AccountLoadDisplay.decimal(hp, 1);
-	}
-
-	private static void previewSlots(GuiGraphicsExtractor g, @Nullable LocalPlayer player,
-			SessionInfoField field, int x, int y, int w) {
-		int left = x + w - SLOT * 9;
-		String label = L10n.t(field.key);
-		Gfx.textMid(g, Gfx.ellipsize(label, Gfx.R, 7, left - x - 3), Gfx.R, 7, x, y + 9, Theme.TEXT_DIM);
-		if (player == null) {
-			Gfx.textMid(g, UNKNOWN, Gfx.R, 7, left, y + 9, Theme.TEXT_DIM);
-			return;
-		}
-		int slots = switch (field) {
-			case ARMOR -> ARMOR.length;
-			case OFFHAND -> 1;
-			default -> field.slotRows * 9;
-		};
-		for (int i = 0; i < slots; i++) {
-			ItemStack stack = switch (field) {
-				case ARMOR -> player.getItemBySlot(ARMOR[i]);
-				case OFFHAND -> player.getOffhandItem();
-				case HOTBAR -> player.getInventory().getItem(i);
-				case INVENTORY -> player.getInventory().getItem(9 + i);
-				default -> throw new IllegalArgumentException("Not a slot grid: " + field);
-			};
-			int sx = left + i % 9 * SLOT, sy = y + i / 9 * SLOT;
-			boolean selected = field == SessionInfoField.HOTBAR && player.getInventory().getSelectedSlot() == i;
-			Gfx.panel(g, sx, sy, SLOT - 1, SLOT - 1, 2, Theme.FIELD,
-				selected ? Theme.ACCENT_HI : 0x28FFFFFF);
-			if (stack.isEmpty()) continue;
-			// itemDecorations() consults the foreground player's cooldowns. Only draw this stack's count.
-			g.item(player, stack, sx + 1, sy + 1, i);
-			if (SessionDecorations.shulker(g, player, stack, sx + 1, sy + 1)) continue;
-			if (stack.getCount() > 1) {
-				String count = Integer.toString(stack.getCount());
-				Gfx.textRight(g, count, Gfx.S, 7, sx + 18, sy + 14, 0xFF000000);
-				Gfx.textRight(g, count, Gfx.S, 7, sx + 17, sy + 13, Theme.TEXT);
-			}
-		}
 	}
 }

@@ -14,6 +14,16 @@ public final class HudLayoutTest {
 		if (!value) throw new AssertionError(description);
 	}
 
+	private static void checkOverlay(UiScale scale, int w, int h, int width, int height) {
+		float previous = 0;
+		for (int pct = 1; pct <= 100; pct++) {
+			float value = scale.pixels(pct);
+			check(previous < value && scale.percent(value) == pct, "overlay slider round-trip at " + pct);
+			check((int) (w / value) >= width && (int) (h / value) >= height, "overlay clipping");
+			previous = value;
+		}
+	}
+
 	public static void main(String[] args) {
 		for (int width : new int[] {48, 73, 116}) {
 			int last = 1;
@@ -51,6 +61,35 @@ public final class HudLayoutTest {
 				}
 			}
 		}
+		int overlayRanges = 0;
+		for (int[] display : new int[][] {{320, 240}, {854, 480}, {1366, 768}, {1920, 1080},
+				{2560, 1440}, {3440, 1440}, {3840, 2160}, {1080, 1920}}) {
+			for (int gui = 1; gui <= 6; gui++) {
+				int w = display[0], h = display[1];
+				checkOverlay(UiScale.notifications(w, h, gui), w, h, 220, 230);
+				overlayRanges++;
+				for (int[] box : new int[][] {{140, 103}, {150, 67}, {205, 67}, {260, 356}, {730, 214}}) {
+					var scale = UiScale.accounts(w, h, box[0], box[1], gui);
+					checkOverlay(scale, w, h, box[0] + 12, box[1] + 12);
+					overlayRanges++;
+				}
+			}
+		}
+		for (int gui = 2; gui <= 6; gui++) {
+			var cards = UiScale.notifications(1920, 1080, gui);
+			check(cards.min() == 1f && cards.max() == 2.5f, "notification size range");
+			var oldCards = UiScale.fit(1920, 1080, 220, 230, gui);
+			check(cards.min() < oldCards.min() && cards.max() < oldCards.max(), "smaller notifications");
+			for (int width : new int[] {140, 150, 159, 205, 208, 240}) {
+				var panel = UiScale.accounts(1920, 1080, width, 103, gui);
+				var oldPanel = UiScale.fit(1920, 1080, width + 12, 115, gui);
+				check(panel.min() < oldPanel.min() && panel.max() < oldPanel.max(), "smaller panel");
+				check(width * panel.min() >= 200 && width * panel.min() <= 240, "compact panel");
+				check(width * panel.max() >= 450 && width * panel.max() <= 550, "bounded panel");
+			}
+		}
+		System.out.println("OVERLAY_RANGES_PASS " + overlayRanges + " x 100 steps, bounds and physical sizes");
+
 		var menu = UiScale.fit(1920, 1080, 320, 240, 3);
 		var toast = UiScale.fit(1920, 1080, 220, 230, 3);
 		var hud = UiScale.fit(1920, 1080, 160, 108, 3);

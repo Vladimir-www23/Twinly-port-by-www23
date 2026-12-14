@@ -93,12 +93,14 @@ public final class Gfx {
 	}
 
 	private static UiScale notificationLimits() {
-		return limits(220, 230); // Four two-line toasts and the switch banner, with margins.
+		Window window = Minecraft.getInstance().getWindow();
+		return UiScale.notifications(window.getWidth(), window.getHeight(), screenScale());
 	}
 
 	private static UiScale hudLimits(boolean preview) {
+		Window window = Minecraft.getInstance().getWindow();
 		int[] size = Hud.size(preview);
-		return limits(size[0] + 12, size[1] + 12); // Include both six-unit outer margins.
+		return UiScale.accounts(window.getWidth(), window.getHeight(), size[0], size[1], screenScale());
 	}
 
 	static float hubScale() {

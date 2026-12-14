@@ -12,13 +12,11 @@ import java.util.Set;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.util.ARGB;
-import org.jspecify.annotations.Nullable;
 
 final class HubSessionsTab {
 	private final HubScreen hub;
 	private final Set<Integer> expanded = new HashSet<>();
 	private final Set<Integer> full = new HashSet<>();
-	private @Nullable Session pointed;
 
 	HubSessionsTab(HubScreen hub) {
 		this.hub = hub;
@@ -73,8 +71,8 @@ final class HubSessionsTab {
 		int listH = footerY - 10 - ly;
 		int contentHeight = list.size() * HubScreen.ROW;
 		SessionInfoView.Pins pins = new SessionInfoView.Pins(cw);
-		SessionInfoView compact = new SessionInfoView(cw, false, false);
-		SessionInfoView complete = new SessionInfoView(cw, false, true);
+		SessionInfoView compact = new SessionInfoView(cw, false);
+		SessionInfoView complete = new SessionInfoView(cw, true);
 		for (Session s : list) {
 			if (!s.isPlayable()) continue;
 			contentHeight += pins.height();
@@ -83,9 +81,9 @@ final class HubSessionsTab {
 			}
 		}
 		float off = hub.beginScroll(g, "sessions", cx, ly + 1, cw, listH, contentHeight);
+		hub.inventory.viewport(cx, ly + 1, cw, listH);
 		int slot = 0;
 		int y = Math.round(ly + 1 - off);
-		pointed = null;
 		for (int i = 0; i < list.size(); i++) {
 			Session s = list.get(i);
 			int number = s.closed ? -1 : ++slot;
@@ -105,7 +103,7 @@ final class HubSessionsTab {
 					hub.button(g, cx + 8, y + 4, hub.buttonWidth(label), 16, label, TwinlyScreen.Style.SECONDARY, () -> {
 						if (!full.remove(s.id)) full.add(s.id);
 					});
-					view.draw(hub, g, s, cx, y + HubScreen.ROW, cw, true);
+					view.draw(hub, g, s, cx, y + HubScreen.ROW, cw);
 				}
 				y += height;
 			}
@@ -117,7 +115,6 @@ final class HubSessionsTab {
 			: mod.isEmpty() ? L10n.t("twinly.sessions.hint_click")
 			: L10n.t("twinly.sessions.hint_hotkey", mod);
 		hub.footer(g, L10n.t("twinly.sessions.footer", hint, hub.hubKey()), cx, cw, footerY);
-		if (pointed != null) SessionInfoView.tooltip(hub, g, pointed);
 	}
 
 	private void drawRow(GuiGraphicsExtractor g, Session s, int number, int x, int y, int w, boolean wide, float nameX, float serverX, float pingR, int rowHeight) {
@@ -213,9 +210,6 @@ final class HubSessionsTab {
 		float bw = badge != null ? Gfx.width(badge, Gfx.S, 7) + 8 : 0;
 		if (nameMax - bw < 28) badge = null;
 		String shown = Gfx.ellipsize(s.name(), Gfx.S, 8, Math.max(20, nameMax - (badge != null ? bw + 5 : 0)));
-		if (hover && online && hub.hovered(fx, y, Math.round(tx - fx + Gfx.width(shown, Gfx.S, 8)), HubScreen.ROW)) {
-			pointed = s;
-		}
 		Gfx.textMid(g, shown, Gfx.S, 8, tx, mid, online || active ? Theme.TEXT : Theme.TEXT_DIM);
 		if (badge != null) {
 			float bx = tx + Gfx.width(shown, Gfx.S, 8) + 5;
@@ -247,7 +241,7 @@ final class HubSessionsTab {
 		if (wide) {
 			Gfx.textMid(g, Gfx.ellipsize(line, Gfx.R, 7, right - serverX - 8), Gfx.R, 7, serverX, mid, color);
 		} else if (!online || (!active && s.pendingScreen() != null)) {
-			if (pointed == null && hover && Gfx.width(line, Gfx.R, 7) > 0) hub.tooltip(line);
+			if (hover && Gfx.width(line, Gfx.R, 7) > 0) hub.tooltip(line);
 		}
 	}
 }
