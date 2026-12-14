@@ -101,7 +101,11 @@ final class HubAccountsTab {
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.COMMENT, Theme.TEXT_DIM, Theme.TEXT,
 					L10n.t("twinly.tip.chat"), () -> hub.openModal(new HubChatModals.Chat(hub, session)));
 				right -= 18;
-				if (!session.isActive()) {
+				if (SessionManager.canPark(session)) {
+					hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.HOME, Theme.TEXT_DIM, Theme.ACCENT_HI,
+						L10n.t("twinly.tip.park"), () -> SessionManager.parkActive(session));
+					right -= 18;
+				} else if (!session.isActive()) {
 					hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.PLAY, Theme.ACCENT_HI, Theme.TEXT,
 						L10n.t("twinly.btn.play"), () -> {
 							if (SessionManager.switchTo(session)) hub.mc().gui.setScreen(null);

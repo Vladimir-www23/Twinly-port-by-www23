@@ -188,9 +188,9 @@ final class HubSessionsTab {
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.COMMENT, Theme.TEXT_DIM, Theme.TEXT, L10n.t("twinly.tip.chat"), chat);
 				right -= 18;
 			}
-			if (active && LanWorld.external(s)) {
+			if (SessionManager.canPark(s)) {
 				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.HOME, Theme.TEXT_DIM, Theme.ACCENT_HI,
-					L10n.t("twinly.tip.park"), () -> { if (s.isActive()) SessionManager.parkActive(); });
+					L10n.t("twinly.tip.park"), () -> SessionManager.parkActive(s));
 				right -= 18;
 			}
 			if (playable) {

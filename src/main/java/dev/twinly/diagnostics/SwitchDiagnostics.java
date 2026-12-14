@@ -25,11 +25,15 @@ public final class SwitchDiagnostics {
 		VISIBILITY_UNAVAILABLE, RENDER_INVALIDATE, REGISTRY_PACKET, CONFIGURATION_FINISHED,
 		PACK_STACK_KEPT, PACK_STACK_CHANGED, VANILLA_RELOAD_REQUEST,
 		QUIET_RELOAD_BEGIN, QUIET_RELOAD_APPLY, QUIET_RELOAD_SUCCESS, QUIET_RELOAD_FAILURE,
-		GC_SAMPLE, GC_UNAVAILABLE
+		GC_SAMPLE, GC_UNAVAILABLE, SWITCH_CONTEXT, CONFIGURATION_BEGIN,
+		SLOW_PACKETS, SLOW_TASKS, SLOW_TICK, SLOW_BACKGROUND, STALL_SAMPLE
 	}
 
 	static final long WINDOW = 2_000_000_000L;
 	private static final long POLL = 100_000_000L;
+	private static final long STALL = 500_000_000L;
+	private static Thread sampler;
+	private static Thread frameThread;
 	static final int LIMIT = 8;
 	private static volatile boolean enabled;
 	private static Recorder recorder;
@@ -56,8 +60,18 @@ public final class SwitchDiagnostics {
 			pollGc(true);
 			lastPoll = System.nanoTime();
 			enabled = true;
+			try {
+				sampler = Thread.ofPlatform().name("Twinly diagnostics").daemon(true)
+					.inheritInheritableThreadLocals(false).start(SwitchDiagnostics::watchFrames);
+			} catch (RuntimeException | LinkageError unsupported) {
+				// Per-phase timers still work on runtimes that restrict thread creation.
+				sampler = null;
+			}
 		} else {
 			enabled = false;
+			if (sampler != null) sampler.interrupt();
+			sampler = null;
+			frameThread = null;
 			recorder.stop();
 			collectors = null;
 		}
@@ -89,6 +103,11 @@ public final class SwitchDiagnostics {
 
 	public static void finishTimer(Kind kind, long start) {
 		if (start != 0 && enabled) record(kind, start, 0);
+	}
+
+	/** Ignore cheap calls instead of filling the ring with a marker per phase per frame. */
+	public static void finishSlowTimer(Kind kind, long start) {
+		if (start != 0 && enabled && System.nanoTime() - start >= 2_000_000L) record(kind, start, 0);
 	}
 
 	public static void mark(Kind kind) {
@@ -130,9 +149,59 @@ public final class SwitchDiagnostics {
 				lastPoll = now;
 				pollGc(false);
 			}
+			frameThread = Thread.currentThread();
 			recorder.frame(now);
 			return due;
 		}
+	}
+
+	/**
+	 * One opt-in sampler, only inspecting a missing frame inside an unfinished switch window.
+	 * Never retain or export a stack, file, method, address, session or thread name.
+	 */
+	private static void watchFrames() {
+		try {
+			while (true) {
+				Thread.sleep(250);
+				Thread target;
+				long start;
+				synchronized (SwitchDiagnostics.class) {
+					if (Thread.currentThread() != sampler || !enabled) return;
+					target = frameThread;
+					start = recorder.lastFrame;
+					if (target == null || recorder.pending == 0 || start == Long.MIN_VALUE
+							|| System.nanoTime() - start < STALL) continue;
+				}
+				// Do not hold the recorder lock while waiting for another thread's stack.
+				int area = subsystem(target.getStackTrace());
+				synchronized (SwitchDiagnostics.class) {
+					if (Thread.currentThread() != sampler || !enabled) return;
+					if (target == frameThread && recorder.lastFrame == start && recorder.pending != 0) {
+						long now = System.nanoTime();
+						recorder.add(now, Kind.STALL_SAMPLE, now - start, area);
+					}
+				}
+			}
+		} catch (InterruptedException stopped) {
+			Thread.currentThread().interrupt();
+		} catch (RuntimeException | LinkageError unsupported) {
+			// Stack inspection is optional, including when denied by the runtime.
+		}
+	}
+
+	/** First recognized subsystem on the stack. An observation, never a fault attribution. */
+	static int subsystem(StackTraceElement[] stack) {
+		for (StackTraceElement frame : stack) {
+			String type = frame.getClassName();
+			if (type.startsWith("journeymap.")) return 1;
+			if (type.startsWith("net.caffeinemc.mods.sodium.")) return 2;
+			if (type.startsWith("fi.dy.masa.litematica.")) return 3;
+			if (type.startsWith("de.maxhenkel.voicechat.")) return 4;
+			if (type.startsWith("dev.twinly.")) return 5;
+			if (type.startsWith("net.minecraft.network.") || type.startsWith("io.netty.")) return 6;
+			if (type.startsWith("net.minecraft.client.renderer.") || type.startsWith("com.mojang.blaze3d.")) return 7;
+		}
+		return 0;
 	}
 
 	// Cumulative JVM-wide counters: these are deltas over a polling interval, NOT pause timestamps.
@@ -207,6 +276,10 @@ public final class SwitchDiagnostics {
 			out.write("# VISIBLE_SECTIONS counts vanilla sections only; VISIBILITY_UNAVAILABLE means unsupported renderer. No Sodium worker or GPU timing.\n");
 			out.write("# CHUNK_PRIORITY / CHUNK_DEFERRED: queued chunk count. REGISTRY_PACKET: handler returned. VANILLA_RELOAD_REQUEST is not an applied pack.\n");
 			out.write("# SWITCH_BEGIN / SWITCH_END value: local ordinal. Other unused numeric fields are zero.\n");
+			out.write("# SWITCH_CONTEXT flags: 1=from menu, 2=from integrated host, 4=to integrated host, 8=different dimension, 16=different endpoint, 32=reconfiguration in progress.\n");
+			out.write("# CONFIGURATION_BEGIN: server requested configuration. SLOW_*: elapsed >=2ms; packets, tasks, client tick and background tick are measured separately. Timers may nest.\n");
+			out.write("# STALL_SAMPLE: elapsed since frame start, not additional time; first recognized subsystem on a sampled client stack after 500ms. No stack content retained.\n");
+			out.write("# Areas: 0=other, 1=JourneyMap, 2=Sodium, 3=Litematica, 4=Simple Voice Chat, 5=Twinly, 6=network, 7=rendering. Sampling does not establish causation.\n");
 			for (Trace trace : snapshots) {
 				out.write("# switch_id=" + trace.id + " complete=" + trace.reading.complete()
 					+ " finished=" + trace.finished + " history_short=" + trace.shortHistory

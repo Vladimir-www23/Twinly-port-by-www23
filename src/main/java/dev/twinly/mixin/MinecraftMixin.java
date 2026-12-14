@@ -24,6 +24,7 @@ import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -147,9 +148,23 @@ public abstract class MinecraftMixin {
 		}
 	}
 
+	@Unique private long twinly$phaseStart;
+
+	@Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/PacketProcessor;processQueuedPackets()V"))
+	private void twinly$beforePackets(boolean advance, CallbackInfo ci) {
+		twinly$phaseStart = SwitchDiagnostics.startTimer();
+	}
+
+	@Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;runAllTasks()V"))
+	private void twinly$beforeTasks(boolean advance, CallbackInfo ci) {
+		SwitchDiagnostics.finishSlowTimer(Kind.SLOW_PACKETS, twinly$phaseStart);
+		twinly$phaseStart = SwitchDiagnostics.startTimer();
+	}
+
 	@Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;runAllTasks()V", shift = At.Shift.AFTER))
 	private void twinly$packReload(boolean advance, CallbackInfo ci) {
 		Minecraft mc = (Minecraft) (Object) this;
+		SwitchDiagnostics.finishSlowTimer(Kind.SLOW_TASKS, twinly$phaseStart);
 		PackReload.frame(mc);
 		ChunkDeferral.replayFrame(mc);
 	}
@@ -165,6 +180,9 @@ public abstract class MinecraftMixin {
 			SessionLoad.end();
 		}
 		SessionManager.recordForegroundTick(session, System.nanoTime() - started);
+		SwitchDiagnostics.finishSlowTimer(Kind.SLOW_TICK, started);
+		long backgroundStart = SwitchDiagnostics.startTimer();
 		SessionManager.tickBackground();
+		SwitchDiagnostics.finishSlowTimer(Kind.SLOW_BACKGROUND, backgroundStart);
 	}
 }

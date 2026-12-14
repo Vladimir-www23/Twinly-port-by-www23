@@ -24,6 +24,7 @@ public final class TwinlyMixinPlugin implements IMixinConfigPlugin {
 		if (!mixinClassName.startsWith(COMPAT_PREFIX)) return true;
 		String name = mixinClassName.substring(COMPAT_PREFIX.length());
 		FabricLoader loader = FabricLoader.getInstance();
+		if (name.equals("JourneyMapWaypointMixin")) return loader.isModLoaded("journeymap");
 		if (name.equals("SimpleShulkerDecorationsMixin")) return loader.isModLoaded("simpleshulkerpreview");
 		if (name.startsWith("SimpleVoice")) return loader.isModLoaded("voicechat");
 		if (name.startsWith("XaeroMinimap")) return loader.isModLoaded("xaerominimap") || loader.isModLoaded("xaerobetterpvp");

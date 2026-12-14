@@ -39,7 +39,6 @@ final class HubSettingsTab {
 		s.section(L10n.t("twinly.settings.appearance"));
 		s.palette(c);
 		s.scale(L10n.t("twinly.settings.hub_scale"), c.hubScalePercent, menuScale);
-		s.scale(L10n.t("twinly.settings.notification_scale"), c.notificationScalePercent, notificationScale);
 		s.section(L10n.t("twinly.settings.hud"));
 		s.toggle("hud", L10n.t("twinly.settings.hud_show"), null, c.hud, v -> c.hud = v);
 		s.toggle("hudHints", L10n.t("twinly.settings.hud_hints"), null, c.hudHints, v -> c.hudHints = v);
@@ -76,6 +75,7 @@ final class HubSettingsTab {
 
 		s.section(L10n.t("twinly.settings.notifications"));
 		s.toggle("notifications", L10n.t("twinly.settings.notifications"), null, c.notifications, v -> c.notifications = v);
+		s.scale(L10n.t("twinly.settings.notification_scale"), c.notificationScalePercent, notificationScale);
 		s.buttons(L10n.t("twinly.settings.hud_pos"), null,
 			new String[] {L10n.t("twinly.btn.reset"), L10n.t("twinly.btn.edit")},
 			new Runnable[] {() -> {

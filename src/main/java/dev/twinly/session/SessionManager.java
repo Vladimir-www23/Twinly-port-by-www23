@@ -298,7 +298,10 @@ public final class SessionManager {
 
 	public static void onConfigurationStart(ClientPacketListener listener) {
 		Session session = byConnection(listener.getConnection());
-		if (session != null && !session.closed) session.reconfiguring = true;
+		if (session != null && !session.closed) {
+			session.reconfiguring = true;
+			SwitchDiagnostics.mark(Kind.CONFIGURATION_BEGIN);
+		}
 	}
 
 	public static void onConfigurationFinished(Connection connection) {
@@ -409,11 +412,24 @@ public final class SessionManager {
 		SessionAlerts.connectFailed(s, msg);
 	}
 
-	public static boolean parkActive() {
+	/** Never park a session we cannot resume (login, world transition, stale LAN or closing save). */
+	public static boolean canPark(@Nullable Session session) {
 		Minecraft mc = Minecraft.getInstance();
-		Session session = active;
-		if (session == null || session.closed || current != null || mc.player == null || !LanWorld.external(session)) return false;
-		if (LanWorld.hosting() && LanWorld.host() == null) return false;
+		return session != null && session == active && !session.closed && !session.reconfiguring
+			&& mc.isSameThread() && mc.isRunning() && current == null && foregroundLogin == null
+			&& !quittingSelectedWorld && savingWorld == null && mc.player != null && mc.level != null
+			&& mc.gameMode != null && session.connection != null && session.connection.isConnected()
+			&& mc.player.connection == session.listener() && LanWorld.canSwitchTo(session);
+	}
+
+	public static boolean parkActive() {
+		return parkActive(active);
+	}
+
+	/** Bind UI actions to the original session. A stale button must not park its replacement. */
+	public static boolean parkActive(@Nullable Session session) {
+		if (!canPark(session)) return false;
+		Minecraft mc = Minecraft.getInstance();
 		parkedWithWorld = LanWorld.hosting();
 		return parkToMenu(mc, session);
 	}
@@ -467,6 +483,16 @@ public final class SessionManager {
 
 		int trace = SwitchDiagnostics.beginSwitch();
 		Session prev = active;
+		if (trace != 0) {
+			int context = prev == null ? 1 : 0;
+			if (prev != null && LanWorld.isHost(prev)) context |= 2;
+			if (LanWorld.isHost(target)) context |= 4;
+			if (mc.level != null && !mc.level.dimension().equals(target.ctx.level.dimension())) context |= 8;
+			if (prev != null && prev.serverData != null && target.serverData != null
+					&& !prev.serverData.ip.equalsIgnoreCase(target.serverData.ip)) context |= 16;
+			for (Session s : SESSIONS) if (!s.closed && s.reconfiguring) context |= 32;
+			SwitchDiagnostics.mark(Kind.SWITCH_CONTEXT, context);
+		}
 		Screen menu = prev == null && mc.level == null ? mc.gui.screen() : null;
 		if (prev != null && !prev.closed) captureActive(mc, prev);
 		ModCompat.beforeSwitch(prev, target);
@@ -619,6 +645,14 @@ public final class SessionManager {
 			Minecraft.getInstance().disconnectFromWorld(reason);
 			return;
 		}
+		closeBackground(s, reason);
+	}
+
+	/** Only for a session that is not the foreground connection. */
+	private static void closeBackground(Session s, Component reason) {
+		// isBackground becomes false as soon as closed is set. Retire first so even an
+		// immediate Fabric disconnect cannot unload the active account's map and voice.
+		retire(s);
 		markClosed(s, reason);
 		Connection c = s.connection;
 		if (c != null) c.disconnect(reason);
@@ -666,9 +700,7 @@ public final class SessionManager {
 		if (LanWorld.hosting()) {
 			for (Session s : SESSIONS) {
 				if (!s.closed && (LanWorld.isHost(s) || s.lanWorld != null)) {
-					markClosed(s, L10n.c("twinly.disconnect.left"));
-					if (s.connection != null) s.connection.disconnect(s.disconnectReason);
-					cleanup(s);
+					closeBackground(s, L10n.c("twinly.disconnect.left"));
 				}
 			}
 		}
@@ -695,10 +727,7 @@ public final class SessionManager {
 	private static void closeAll(Component reason) {
 		for (Session s : SESSIONS) {
 			if (s == active || s.closed) continue;
-			markClosed(s, reason);
-			Connection c = s.connection;
-			if (c != null) c.disconnect(reason);
-			cleanup(s);
+			closeBackground(s, reason);
 		}
 	}
 

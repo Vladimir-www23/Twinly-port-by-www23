@@ -19,6 +19,11 @@ public final class SwitchDiagnosticsCheck {
 		check(!SwitchDiagnostics.enabled(), "must start disabled");
 		check(!SwitchDiagnostics.frame() && SwitchDiagnostics.beginSwitch() == 0, "off hooks");
 		check(SwitchDiagnostics.startTimer() == 0 && SwitchDiagnostics.captureCount() == 0, "off data");
+		StackTraceElement other = new StackTraceElement("example.Private", "privateCall", "Secret.java", 3);
+		StackTraceElement map = new StackTraceElement("journeymap.client.Test", "test", "Test.java", 5);
+		check(SwitchDiagnostics.subsystem(new StackTraceElement[]{other}) == 0, "unknown frames anonymized");
+		check(SwitchDiagnostics.subsystem(new StackTraceElement[]{other, map}) == 1, "map classification");
+		check(SwitchDiagnostics.subsystem(new StackTraceElement[0]) == 0, "no stack");
 		windows();
 		bounds();
 		export();
@@ -88,6 +93,8 @@ public final class SwitchDiagnosticsCheck {
 			SwitchDiagnostics.frame();
 			int id = SwitchDiagnostics.beginSwitch();
 			SwitchDiagnostics.mark(Kind.CHUNK_PRIORITY, 42);
+			SwitchDiagnostics.mark(Kind.SWITCH_CONTEXT, 12);
+			SwitchDiagnostics.finishSlowTimer(Kind.SLOW_PACKETS, 0);
 			SwitchDiagnostics.finishTimer(Kind.GAME_RENDER, SwitchDiagnostics.startTimer());
 			SwitchDiagnostics.endSwitch(id);
 			SwitchDiagnostics.frame();
@@ -109,7 +116,8 @@ public final class SwitchDiagnosticsCheck {
 				if (row.startsWith("#") || row.startsWith("switch_id,")) continue;
 				check(row.matches("[0-9]+,-?[0-9]+,[A-Z_]+,[0-9]+,-?[0-9]+"), "only numeric data and enum labels");
 			}
-			check(!csv.contains(temp.toString()), "no local path in export");
+			check(csv.contains(",SWITCH_CONTEXT,0,12") && !csv.contains(",SLOW_PACKETS,"), "context and disabled timer");
+			check(!csv.contains(temp.toString()) && !csv.contains("Secret.java"), "no local path in export");
 		} finally {
 			SwitchDiagnostics.setEnabled(false);
 			SwitchDiagnostics.clear();
