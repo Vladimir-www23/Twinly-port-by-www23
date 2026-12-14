@@ -5,7 +5,7 @@
 <h1 align="center">twinly by www23</h1>
 
 <p align="center"><b>Два аккаунта на одном сервере в одном клиенте Minecraft</b><br>
-<a href="https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.0/twinly-1.4.0.jar">Скачать Twinly 1.4.0 (.jar)</a> · <a href="#start">Установка</a> · Minecraft Java 26.3 / Fabric</p>
+<a href="https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.1/twinly-1.4.1.jar">Скачать Twinly 1.4.1 (.jar)</a> · <a href="#start">Установка</a> · Minecraft Java 26.3 / Fabric</p>
 
 Подключите основной аккаунт и твинка к одному серверу в одном клиенте Minecraft. Играйте за любого из них, а второй останется онлайн: можно, например, передать ему вещи и тут же переключиться обратно. Запускать вторую копию игры или заново заходить на сервер не нужно.
 
