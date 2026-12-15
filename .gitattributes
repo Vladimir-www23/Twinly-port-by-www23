@@ -10,3 +10,5 @@
 *.jar           binary
 *.png           binary
 *.ttf           binary
+# Python port and build helpers are not runtime mod code.
+/tools/**/*.py -linguist-detectable

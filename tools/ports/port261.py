@@ -73,6 +73,13 @@ def adapt(p):
         if n == 'AccountAuth.java':
             sub('com.mojang.authlib.services.MinecraftServicesDiscoveryService', 'com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService')
             sub('MinecraftServicesDiscoveryService.create(mc.proxy)', 'new YggdrasilAuthenticationService(mc.proxy)')
+        elif n == 'PcSnapshot.java':
+            # In 26.1 getRenderer/getVersion call GL; there is no cached device info.
+            # Keep the constant backend name only. Missing fields use PcSnapshot.UNKNOWN.
+            sub('var info = device.getDeviceInfo();\n'
+                '\t\t\treturn new Renderer(info.name(), info.driverInfo(), info.backendName(),\n'
+                '\t\t\t\tinfo.type() == null ? null : info.type().name());',
+                'return new Renderer(null, null, device.getBackendName(), null);')
         elif n == 'HubAuthModals.java':
             sub('import com.mojang.blaze3d.Blaze3D;', 'import net.minecraft.util.Util;')
             sub('Blaze3D.openUri', 'Util.getPlatform().openUri')

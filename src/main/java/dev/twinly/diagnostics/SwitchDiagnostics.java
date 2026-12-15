@@ -312,88 +312,131 @@ public final class SwitchDiagnostics {
 		recorder.add(initial ? recorder.started : lastPoll, Kind.GC_UNAVAILABLE, 0, 0);
 	}
 
-	/** Capture the selected windows now; file I/O must never stall a rendering frame. */
-	public static CompletableFuture<Path> exportAsync(Path gameDir) {
+	/** Freeze exactly once on preview, even if recording continues in the background. */
+	public static Report preview() {
 		List<Trace> snapshots;
 		synchronized (SwitchDiagnostics.class) {
-			if (recorder == null || recorder.captures.isEmpty()) {
-				return CompletableFuture.failedFuture(new IOException("No events"));
-			}
+			if (recorder == null || recorder.captures.isEmpty()) return null;
 			snapshots = recorder.snapshots();
 		}
+		return new Report(snapshots);
+	}
+
+	/** The legacy entry points always export CSV alone, never a device report. */
+	public static CompletableFuture<Path> exportAsync(Path gameDir) {
+		Report report = preview();
+		if (report == null) return CompletableFuture.failedFuture(new IOException("No events"));
 		return CompletableFuture.supplyAsync(() -> {
 			try {
-				return write(gameDir, snapshots);
+				return report.write(gameDir);
 			} catch (IOException failure) {
 				throw new CompletionException(failure);
 			}
 		});
 	}
 
-	/** Explicit action only. Never export the rolling prehistory on its own. */
 	public static Path export(Path gameDir) throws IOException {
-		List<Trace> snapshots;
-		synchronized (SwitchDiagnostics.class) {
-			if (recorder == null || recorder.captures.isEmpty()) throw new IOException("No events");
-			snapshots = recorder.snapshots();
-		}
-		return write(gameDir, snapshots);
+		Report report = preview();
+		if (report == null) throw new IOException("No events");
+		return report.write(gameDir);
 	}
 
-	static Path write(Path gameDir, List<Trace> snapshots) throws IOException {
-		Path folder = Files.createDirectories(gameDir.resolve("logs").resolve("twinly"));
-		Path file = Files.createTempFile(folder, "switch-", ".csv");
-		try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-			out.write("# Twinly switch trace v2. Correlation only. No account/server identifiers, user text or packet data.\n");
-			out.write("# First five columns retain v1 units. switch_id now identifies ANY trigger. offset_ns is relative to that trigger.\n");
-			out.write("# origin_ns is relative to the oldest exported trigger. Overlaps repeat: compare origin_ns + offset_ns.\n");
-			out.write("# session is a process-local ordinal, never an account. 0/CLIENT = global or not bound yet. Role at event time.\n");
-			out.write("# Up to eight windows, 2s prehistory. Switch: +2s after return. Manual: +2s. Background close: +60s from trigger.\n");
-			out.write("# Routes: reconfiguration, transfer or respawn. End 2s after first steady frames (parked: first deferred chunk), 30s cap.\n");
-			out.write("# RESPAWN_BEGIN may also be a normal dimension change or death. TRANSFER_CONNECT links the next new foreground login only.\n");
-			out.write("# Trigger, SWITCH_END, BACKGROUND_CLEANUP, TRANSFER_CONNECT, FIRST_CHUNK and FIRST_STEADY_FRAMES values are window IDs.\n");
-			out.write("# WORLD_LOGIN: 1=new foreground, 0=existing or parked. FIRST_CHUNK is arrival, not mesh readiness. No new chunk is required for a switch.\n");
-			out.write("# CENTER_AVAILABLE: 1=player chunk present in foreground client cache (~100ms poll). FIRST_CENTER_CHUNK: first hit, window ID.\n");
-			out.write("# FIRST_STEADY_FRAMES: 3 consecutive runTick intervals <=50ms with target foreground world; not proof of terrain readiness.\n");
-			out.write("# FRAME = runTick start-to-start. compact=true: FRAME_BATCH = peak interval/count per ~250ms, LONG_FRAME >=100ms (overlap).\n");
-			out.write("# Compact fallback omits registry, per-chunk and sub-50ms render/phase events and uses the same milestones. ring_overflow indicates missing history.\n");
-			out.write("# GAME_RENDER is elapsed client render call time, not GPU. RENDER_INVALIDATE is allChanged, not mesh completion.\n");
-			out.write("# GC_SAMPLE: count and aggregate JVM collection time since prior poll (~100ms), not an exact pause or timestamp.\n");
-			out.write("# VISIBLE_SECTIONS counts vanilla sections only; VISIBILITY_UNAVAILABLE means unsupported renderer. No Sodium worker/GPU timing.\n");
-			out.write("# DISCONNECT: 1=during reconfiguration. PACK_PUSH: 1=required. PACK_POP: 1=all. PACK_STACK_*: requested stack size.\n");
-			out.write("# CHUNK_PRIORITY / CHUNK_DEFERRED / CHUNK_QUEUE: queued chunks. REGISTRY_PACKET and CONFIGURATION_FINISHED: handler returned.\n");
-			out.write("# SWITCH_CONTEXT flags: 1=menu, 2=from host, 4=to host, 8=different dimension, 16=different endpoint, 32=reconfiguring.\n");
-			out.write("# SLOW_* >=2ms. SLOW_BACKGROUND_PACKET measures one parked handler, SLOW_SESSION_TICK one parked tick. Timers may nest.\n");
-			out.write("# ~500ms poll, max 16 sessions. SESSION_STATE flags: 1=connected, 2=reconfiguring, 4=host, 8=world, 16=server packs, 32=search dirty.\n");
-			out.write("# SESSION_TICK smoothed ns; PACKETS_PER_SECOND last whole second; BACKGROUND_WORK elapsed parked ticks + handlers since poll.\n");
-			out.write("# RECEIVED_BYTES / SENT_BYTES TCP deltas since prior session sample (duration_ns = interval, -1=unavailable, int capped).\n");
-			out.write("# PACK_STATE flags: 1=quiet allowed, 2=busy, 4=prepared, 8=applying, 16=repeat, 32=vanilla queued. QUIET_REMAINING_MS is eligibility only.\n");
-			out.write("# QUIET_RELOAD_WAIT is main-thread wait; WAIT_CAP means still pending. VANILLA_RELOAD_REQUEST does not mean packs applied.\n");
-			out.write("# HUD_CALLS cumulative render invocations; HUD_STATE 0=not called, 1=off, 2=F1, 3=F3, 4=Twinly screen, 5=<2 sessions, 6=submitted, 7=unfinished.\n");
-			out.write("# STALL_SAMPLE: elapsed since frame start, not additive. First recognized client stack subsystem after 250ms. Stack never retained.\n");
-			out.write("# Areas: 0=other, 1=JourneyMap, 2=Sodium, 3=Litematica, 4=Simple Voice Chat, 5=Twinly, 6=network, 7=rendering, 8=resources.\n");
+	/** Preview and writer share one lazy encoder. No giant CSV string or I/O on the UI thread. */
+	public static final class Report {
+		private final List<Trace> traces;
+		private final List<String> head = new ArrayList<>();
+		private final int lines;
+		private final int partial;
+
+		Report(List<Trace> snapshots) {
+			traces = List.copyOf(snapshots);
+			head.add("# Twinly switch trace v2. Correlation only. No account/server identifiers, user text or packet data.");
+			head.add("# First five columns retain v1 units. switch_id now identifies ANY trigger. offset_ns is relative to that trigger.");
+			head.add("# origin_ns is relative to the oldest exported trigger. Overlaps repeat: compare origin_ns + offset_ns.");
+			head.add("# session is a process-local ordinal, never an account. 0/CLIENT = global or not bound yet. Role at event time.");
+			head.add("# Up to eight windows, 2s prehistory. Switch: +2s after return. Manual: +2s. Background close: +60s from trigger.");
+			head.add("# Routes: reconfiguration, transfer or respawn. End 2s after first steady frames (parked: first deferred chunk), 30s cap.");
+			head.add("# RESPAWN_BEGIN may also be a normal dimension change or death. TRANSFER_CONNECT links the next new foreground login only.");
+			head.add("# Trigger, SWITCH_END, BACKGROUND_CLEANUP, TRANSFER_CONNECT, FIRST_CHUNK and FIRST_STEADY_FRAMES values are window IDs.");
+			head.add("# WORLD_LOGIN: 1=new foreground, 0=existing or parked. FIRST_CHUNK is arrival, not mesh readiness. No new chunk is required for a switch.");
+			head.add("# CENTER_AVAILABLE: 1=player chunk present in foreground client cache (~100ms poll). FIRST_CENTER_CHUNK: first hit, window ID.");
+			head.add("# FIRST_STEADY_FRAMES: 3 consecutive runTick intervals <=50ms with target foreground world; not proof of terrain readiness.");
+			head.add("# FRAME = runTick start-to-start. compact=true: FRAME_BATCH = peak interval/count per ~250ms, LONG_FRAME >=100ms (overlap).");
+			head.add("# Compact fallback omits registry, per-chunk and sub-50ms render/phase events and uses the same milestones. ring_overflow indicates missing history.");
+			head.add("# GAME_RENDER is elapsed client render call time, not GPU. RENDER_INVALIDATE is allChanged, not mesh completion.");
+			head.add("# GC_SAMPLE: count and aggregate JVM collection time since prior poll (~100ms), not an exact pause or timestamp.");
+			head.add("# VISIBLE_SECTIONS counts vanilla sections only; VISIBILITY_UNAVAILABLE means unsupported renderer. No Sodium worker/GPU timing.");
+			head.add("# DISCONNECT: 1=during reconfiguration. PACK_PUSH: 1=required. PACK_POP: 1=all. PACK_STACK_*: requested stack size.");
+			head.add("# CHUNK_PRIORITY / CHUNK_DEFERRED / CHUNK_QUEUE: queued chunks. REGISTRY_PACKET and CONFIGURATION_FINISHED: handler returned.");
+			head.add("# SWITCH_CONTEXT flags: 1=menu, 2=from host, 4=to host, 8=different dimension, 16=different endpoint, 32=reconfiguring.");
+			head.add("# SLOW_* >=2ms. SLOW_BACKGROUND_PACKET measures one parked handler, SLOW_SESSION_TICK one parked tick. Timers may nest.");
+			head.add("# ~500ms poll, max 16 sessions. SESSION_STATE flags: 1=connected, 2=reconfiguring, 4=host, 8=world, 16=server packs, 32=search dirty.");
+			head.add("# SESSION_TICK smoothed ns; PACKETS_PER_SECOND last whole second; BACKGROUND_WORK elapsed parked ticks + handlers since poll.");
+			head.add("# RECEIVED_BYTES / SENT_BYTES TCP deltas since prior session sample (duration_ns = interval, -1=unavailable, int capped).");
+			head.add("# PACK_STATE flags: 1=quiet allowed, 2=busy, 4=prepared, 8=applying, 16=repeat, 32=vanilla queued. QUIET_REMAINING_MS is eligibility only.");
+			head.add("# QUIET_RELOAD_WAIT is main-thread wait; WAIT_CAP means still pending. VANILLA_RELOAD_REQUEST does not mean packs applied.");
+			head.add("# HUD_CALLS cumulative render invocations; HUD_STATE 0=not called, 1=off, 2=F1, 3=F3, 4=Twinly screen, 5=<2 sessions, 6=submitted, 7=unfinished.");
+			head.add("# STALL_SAMPLE: elapsed since frame start, not additive. First recognized client stack subsystem after 250ms. Stack never retained.");
+			head.add("# Areas: 0=other, 1=JourneyMap, 2=Sodium, 3=Litematica, 4=Simple Voice Chat, 5=Twinly, 6=network, 7=rendering, 8=resources.");
 			long origin = snapshots.getFirst().start;
 			for (Trace trace : snapshots) {
-				out.write("# switch_id=" + trace.id + " trigger=" + trace.trigger + " origin_ns=" + (trace.start - origin)
+				head.add("# switch_id=" + trace.id + " trigger=" + trace.trigger + " origin_ns=" + (trace.start - origin)
 					+ " complete=" + trace.reading.complete() + " finished=" + trace.finished + " timed_out=" + trace.timeout
 					+ " history_short=" + trace.shortHistory + " ring_overflow=" + trace.overflow
-					+ " compact=" + trace.compact + " gc_available=" + trace.gc + "\n");
+					+ " compact=" + trace.compact + " gc_available=" + trace.gc);
 			}
-			out.write("switch_id,offset_ns,kind,duration_ns,value,session,role\n");
+			head.add("switch_id,offset_ns,kind,duration_ns,value,session,role");
+			int size = head.size(), incomplete = 0;
 			for (Trace trace : snapshots) {
-				Data data = trace.data;
-				for (int i = 0; i < data.time.length; i++) {
-					int owner = data.owner[i];
-					String role = owner == 0 ? "CLIENT" : owner > 0 ? "FOREGROUND" : "BACKGROUND";
-					out.write(trace.id + "," + (data.time[i] - trace.start) + "," + data.kind[i]
-						+ "," + data.duration[i] + "," + data.value[i] + "," + Math.abs(owner) + "," + role + "\n");
-				}
+				size += trace.data.time.length;
+				if (!trace.reading.complete()) incomplete++;
 			}
-		} catch (IOException failure) {
-			Files.deleteIfExists(file);
-			throw failure;
+			lines = size;
+			partial = incomplete;
 		}
-		return file;
+
+		public int windows() { return traces.size(); }
+		public int incomplete() { return partial; }
+		public int lineCount() { return lines; }
+
+		public String line(int index) {
+			if (index < head.size()) return head.get(index);
+			int row = index - head.size();
+			for (Trace trace : traces) {
+				if (row < trace.data.time.length) return row(trace, row);
+				row -= trace.data.time.length;
+			}
+			throw new IndexOutOfBoundsException(index);
+		}
+
+		private static String row(Trace trace, int i) {
+			Data data = trace.data;
+			int owner = data.owner[i];
+			String role = owner == 0 ? "CLIENT" : owner > 0 ? "FOREGROUND" : "BACKGROUND";
+			return trace.id + "," + (data.time[i] - trace.start) + "," + data.kind[i]
+				+ "," + data.duration[i] + "," + data.value[i] + "," + Math.abs(owner) + "," + role;
+		}
+
+		Path write(Path gameDir) throws IOException {
+			Path folder = Files.createDirectories(gameDir.resolve("logs").resolve("twinly"));
+			Path file = Files.createTempFile(folder, "switch-", ".csv");
+			try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+				for (String line : head) {
+					out.write(line);
+					out.write('\n');
+				}
+				for (Trace trace : traces) {
+					for (int i = 0; i < trace.data.time.length; i++) {
+						out.write(row(trace, i));
+						out.write('\n');
+					}
+				}
+			} catch (IOException | RuntimeException failure) {
+				Files.deleteIfExists(file);
+				throw failure;
+			}
+			return file;
+		}
 	}
 
 	public record Reading(boolean pending, boolean complete, int frames, long baselineNs, long peakNs) {

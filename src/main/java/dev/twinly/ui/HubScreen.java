@@ -204,7 +204,7 @@ public final class HubScreen extends TwinlyScreen {
 			case SESSIONS -> sessionsTab.draw(g, cx, cy, cw, ch, actionsRight, top);
 			case ACCOUNTS -> accountsTab.draw(g, cx, cy, cw, ch, actionsRight, top);
 			case SETTINGS -> settingsTab.draw(g, cx, cy, cw, ch);
-			case DIAGNOSTICS -> diagnosticsTab.draw(g, cx, cy, cw, ch);
+			case DIAGNOSTICS -> diagnosticsTab.draw(g, cx, cy, cw, ch, actionsRight, top);
 		}
 
 		inventory.drawCursor(this, g);

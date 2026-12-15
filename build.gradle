@@ -102,6 +102,7 @@ def twinlyChecks = [
     checkSessionLifecycle: 'dev.twinly.session.SessionLifecycleCheck',
     checkHudLayout: 'dev.twinly.ui.HudLayoutTest',
     checkSessionInfo: 'dev.twinly.ui.SessionInfoCheck',
+    checkPcReport: 'dev.twinly.diagnostics.PcReportCheck',
     checkSwitchDiagnostics: 'dev.twinly.diagnostics.SwitchDiagnosticsCheck',
     checkWaypointNbt: 'dev.twinly.compat.WaypointNbtCheck',
     checkPalette: 'dev.twinly.ui.PaletteCheck',
@@ -123,6 +124,7 @@ twinlyChecks.each { taskName, entry ->
 tasks.named('test') {
     exclude 'dev/twinly/session/SessionLifecycleCheck*.class',
             'dev/twinly/ui/HudLayoutTest*.class', 'dev/twinly/ui/SessionInfoCheck.class',
+            'dev/twinly/diagnostics/PcReportCheck*.class',
             'dev/twinly/diagnostics/SwitchDiagnosticsCheck.class',
             'dev/twinly/compat/WaypointNbtCheck*.class',
             'dev/twinly/ui/PaletteCheck*.class',
