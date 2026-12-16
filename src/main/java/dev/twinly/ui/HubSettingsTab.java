@@ -1,6 +1,7 @@
 package dev.twinly.ui;
 
 import dev.twinly.L10n;
+import dev.twinly.compat.ChatPatchesCompat;
 import dev.twinly.SessionInfoField;
 import dev.twinly.TwinlyConfig;
 import java.util.Arrays;
@@ -36,6 +37,15 @@ final class HubSettingsTab {
 
 		s.section(L10n.t("twinly.settings.general"));
 		s.toggle("keepSessions", L10n.t("twinly.settings.keep_sessions"), null, c.keepSessions, v -> c.keepSessions = v);
+		s.toggle("showChatAccounts", L10n.t("twinly.chat.selector"), null, c.showChatAccounts, v -> c.showChatAccounts = v);
+		s.toggle("rememberChatAccount", L10n.t("twinly.chat.remember"), null, c.rememberChatAccount, v -> c.rememberChatAccount = v);
+		s.segmented(L10n.t("twinly.chat.commands"), new String[] {L10n.t("twinly.chat.shared"), L10n.t("twinly.chat.separate")},
+			c.separateCommands ? 1 : 0, i -> c.separateCommands = i == 1);
+		if (!ChatPatchesCompat.present()) {
+			s.toggle("saveSessionChat", L10n.t("twinly.chat.persist"), null, c.saveSessionChat, v -> c.saveSessionChat = v);
+		}
+		s.buttons(L10n.t("twinly.chat.archive"), ChatPatchesCompat.present() ? "Chat Patches" : null,
+			new String[] {L10n.t("twinly.chat.clear")}, new Runnable[] {() -> hub.openModal(new ClearChatModal(hub))});
 		s.section(L10n.t("twinly.settings.appearance"));
 		s.palette(c);
 		s.scale(L10n.t("twinly.settings.hub_scale"), c.hubScalePercent, menuScale);
@@ -129,6 +139,7 @@ final class HubSettingsTab {
 
 		void toggle(String id, String title, @Nullable String hint, boolean value, Consumer<Boolean> set) {
 			boolean hover = !hub.hasModal() && hub.hovered(x, y, w, HubScreen.ROW);
+			if (hover && "saveSessionChat".equals(id)) hub.tooltip(L10n.t("twinly.chat.persist_tip"));
 			if (hover && "hud".equals(id)) hub.tooltip(L10n.t("twinly.settings.hud_show_tip"));
 			float t = hub.anim.to("row:" + id, hover);
 			if (t > 0.01f) Gfx.round(g, x - 4, y + 1, w + 8, HubScreen.ROW - 2, 4, ARGB.multiplyAlpha(0x0AFFFFFF, t));
@@ -169,6 +180,9 @@ final class HubSettingsTab {
 				String key = field.name();
 				String title = L10n.t(field.key);
 				Gfx.textMid(g, Gfx.ellipsize(title, Gfx.R, 8, labels - 3), Gfx.R, 8, x, y + 9, Theme.TEXT);
+				if (!hub.hasModal() && hub.hovered(x, y, labels, 18)) {
+					hub.tooltip(field.slotRows == 0 ? title + "\n" + L10n.t(field.key + "_hint") : title);
+				}
 				if (field.slotRows == 0) {
 					infoCheck(field, "summary:", summary, config.sessionTooltip.contains(key), first, col,
 						enabled -> { if (enabled) config.sessionTooltip.add(key); else config.sessionTooltip.remove(key); });
@@ -273,6 +287,9 @@ final class HubSettingsTab {
 		}
 
 		void buttons(String title, @Nullable String hint, String[] labels, Runnable[] actions) {
+			if (title.equals(L10n.t("twinly.chat.archive")) && !hub.hasModal() && hub.hovered(x, y, w, HubScreen.ROW)) {
+				hub.tooltip(L10n.t(ChatPatchesCompat.present() ? "twinly.chat.patches_tip" : "twinly.chat.persist_tip"));
+			}
 			float mid = label(title, hint, true, x);
 			int bx = x + w;
 			for (int i = labels.length - 1; i >= 0; i--) {

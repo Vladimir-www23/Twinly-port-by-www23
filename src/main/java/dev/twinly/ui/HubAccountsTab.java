@@ -47,8 +47,8 @@ final class HubAccountsTab {
 
 	void draw(GuiGraphicsExtractor g, int cx, int cy, int cw, int ch, int right, int top) {
 		List<Row> rows = rows();
-		int r = hub.action(g, right, top, "Microsoft", Icon.ADD, TwinlyScreen.Style.PRIMARY, () -> hub.openModal(new HubAuthModals.Microsoft(hub, null)));
-		hub.action(g, r, top, L10n.t("twinly.account.offline"), Icon.ADD, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(new HubAuthModals.Offline(hub, null)));
+		int r = hub.action(g, right, top, "Microsoft", Icon.ADD, TwinlyScreen.Style.PRIMARY, () -> hub.openModal(new HubAuthModals.Microsoft(hub)));
+		hub.action(g, r, top, L10n.t("twinly.account.offline"), Icon.ADD, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(new HubAuthModals.Offline(hub)));
 
 		boolean wide = cw >= 380;
 		float nameX = cx + 4, typeX = cx + cw * 0.46f, rightX = cx + cw - 4;
@@ -67,7 +67,7 @@ final class HubAccountsTab {
 			}
 		}
 		hub.endScroll(g, "accounts", cx, ly + 1, cw, lh, cx + cw + 6);
-		hub.footer(g, L10n.t(hub.canAdd() ? "twinly.accounts.footer_connect" : "twinly.accounts.footer_local"), cx, cw, footerY);
+		hub.footer(g, L10n.t("twinly.accounts.footer_local"), cx, cw, footerY);
 	}
 
 	private void drawRow(GuiGraphicsExtractor g, Row row, int x, int y, int w, boolean wide, float nameX, float typeX, float rightX) {
@@ -97,28 +97,10 @@ final class HubAccountsTab {
 			String label = session.isActive() ? L10n.t("twinly.badge.active")
 				: session.isPlayable() ? L10n.t("twinly.badge.in_game") : session.status().label();
 			int color = session.isActive() ? Theme.ACCENT_HI : Theme.OK;
-			if (hover && session.isPlayable()) {
-				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.COMMENT, Theme.TEXT_DIM, Theme.TEXT,
-					L10n.t("twinly.tip.chat"), () -> hub.openModal(new HubChatModals.Chat(hub, session)));
-				right -= 18;
-				if (SessionManager.canPark(session)) {
-					hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.HOME, Theme.TEXT_DIM, Theme.ACCENT_HI,
-						L10n.t("twinly.tip.park"), () -> SessionManager.parkActive(session));
-					right -= 18;
-				} else if (!session.isActive()) {
-					hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.PLAY, Theme.ACCENT_HI, Theme.TEXT,
-						L10n.t("twinly.btn.play"), () -> {
-							if (SessionManager.switchTo(session)) hub.mc().gui.setScreen(null);
-						});
-					right -= 18;
-				}
-			}
-			if (wide || !hover || !session.isPlayable()) {
-				float lw = Gfx.width(label, Gfx.S, 7);
-				Gfx.textRight(g, label, Gfx.S, 7, right, mid, color);
-				Gfx.circle(g, right - lw - 6, mid, 2, color);
-				right -= lw + 14;
-			}
+			float lw = Gfx.width(label, Gfx.S, 7);
+			Gfx.textRight(g, label, Gfx.S, 7, right, mid, color);
+			Gfx.circle(g, right - lw - 6, mid, 2, color);
+			right -= lw + 14;
 		} else if (hover) {
 			if (removable) {
 				if (confirm) {
@@ -143,18 +125,6 @@ final class HubAccountsTab {
 			Gfx.textRight(g, last, Gfx.R, 7, right, mid, Theme.TEXT_MUTED);
 			right -= Gfx.width(last, Gfx.R, 7) + 8;
 		}
-		if (!child && hub.canAdd() && !confirm) {
-			String connect = L10n.t("twinly.btn.connect");
-			Runnable open = () -> hub.openModal(new HubConnectModal(hub, a));
-			int width = hub.buttonWidth(connect, Icon.PLUG);
-			if (hover && session == null && right - width >= x + 95) {
-				hub.button(g, Math.round(right) - width, by, width, 16, connect, Icon.PLUG, TwinlyScreen.Style.PRIMARY, true, open);
-				right -= width + 6;
-			} else {
-				hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.PLUG, Theme.ACCENT_HI, Theme.TEXT, connect, open);
-				right -= 20;
-			}
-		}
 		if (!hover && confirm) confirmRemove = null;
 
 		float tx = child ? fx + 34 : fx + fs + 7;
@@ -171,8 +141,8 @@ final class HubAccountsTab {
 				Gfx.textMid(g, name, Gfx.S, 8, tx, mid, Theme.TEXT);
 				serverX += Gfx.width(name, Gfx.S, 8) + 5;
 			}
-			String address = Gfx.ellipsize(session.serverAddress(), Gfx.S, 7, tx + nameMax - serverX);
-			Gfx.textMid(g, address, Gfx.S, 7, serverX, mid, child ? Theme.TEXT : Theme.ACCENT_HI);
+			String address = SessionLabel.fit(SessionLabel.destination(session), tx + nameMax - serverX);
+			Gfx.textMid(g, address, Gfx.S, 7, serverX, mid, child ? Theme.TEXT : SessionLabel.COLOR);
 		}
 		if (!child && wide && typeX < right - 20) {
 			Gfx.circle(g, typeX + 2, mid, 2, a.isOffline() ? Theme.WARN : Theme.INFO);

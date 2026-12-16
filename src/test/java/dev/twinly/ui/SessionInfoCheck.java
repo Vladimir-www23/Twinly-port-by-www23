@@ -18,6 +18,12 @@ public final class SessionInfoCheck {
 	}
 
 	public static void main(String[] args) throws Exception {
+		check(SessionLabel.address("play.Example.net:25565").equals("play.Example.net"), "logical hostname, no DNS lookup");
+		check(SessionLabel.address("127.0.0.1:25567").equals("127.0.0.1:25567"), "keep custom port");
+		check(SessionLabel.address("[2001:db8::1]:25566").equals("[2001:db8::1]:25566"), "IPv6 with port stays unambiguous");
+		check(SessionLabel.address("[2001:db8::1]:25565").equals("2001:db8::1"), "no decorative brackets");
+		check(SessionLabel.address("2001:db8::1").equals("2001:db8::1"), "bare IPv6 stays intact");
+		check(Gfx.pingLabel(-1).equals("—"), "unknown or expired RTT is not a latency value");
 		Gson gson = new Gson();
 		TwinlyConfig old = gson.fromJson("{\"hubScalePercent\":125}", TwinlyConfig.class);
 		check(old.hubScalePercent == 125, "earlier config");
@@ -88,6 +94,11 @@ public final class SessionInfoCheck {
 		check(rows.size() == 1 && rows.getFirst().kind() == HubAccountsTab.Kind.SINGLE && rows.getFirst().session() == first, "single connection");
 		rows.clear();
 		List<Session> ordered = List.of(second, first, third);
+		check(SessionLabel.hasDuplicates(ordered) && SessionLabel.duplicate(first, ordered), "same account has a subtitle");
+		check(!SessionLabel.hasDuplicates(List.of(first)), "one session has no subtitle");
+		second.closed = true;
+		check(!SessionLabel.duplicate(first, List.of(first, second)), "closing the twin removes the subtitle immediately");
+		second.closed = false;
 		HubAccountsTab.addRows(rows, account, ordered);
 		check(rows.size() == 4 && rows.getFirst().kind() == HubAccountsTab.Kind.HEADER && rows.getFirst().session() == null, "dedicated nickname header");
 		for (int i = 0; i < ordered.size(); i++) {

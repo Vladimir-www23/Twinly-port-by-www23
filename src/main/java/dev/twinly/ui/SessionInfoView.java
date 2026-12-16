@@ -140,7 +140,7 @@ final class SessionInfoView {
 			case CHUNKS -> s.level() != null ? Integer.toString(s.level().getChunkSource().getLoadedChunksCount()) : UNKNOWN;
 			case QUEUED -> Integer.toString(s.deferredChunks());
 			case BUFFER -> load == null ? UNKNOWN : memory(load.bufferedBlockBytes());
-			case PING -> s.ping() >= 0 ? L10n.t("twinly.info.ms", s.ping()) : UNKNOWN;
+			case PING -> Gfx.pingLabel(s.ping()); // One snapshot: the RTT can expire between two reads.
 			case HEALTH -> health(p);
 			case HUNGER -> p.getFoodData().getFoodLevel() + " / 20";
 			case MOUNT -> p.getVehicle() instanceof LivingEntity mount && !mount.isRemoved()

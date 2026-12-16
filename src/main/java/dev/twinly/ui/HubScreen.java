@@ -327,6 +327,7 @@ public final class HubScreen extends TwinlyScreen {
 		if (tab == Tab.SESSIONS && modal == null && inventory.key(this, event)) return true;
 		int key = event.key();
 		if (modal instanceof KeybindModal keys && keys.capture(event)) return true;
+		if (modal instanceof HubChatModals.Chat chat && chat.key(event)) return true;
 		if (focused == null && modal != null && key == InputConstants.KEY_ESCAPE) {
 			closeModal();
 			return true;

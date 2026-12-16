@@ -95,13 +95,24 @@ public final class Gfx {
 
 	private static UiScale notificationLimits() {
 		Window window = Minecraft.getInstance().getWindow();
-		return UiScale.notifications(window.getWidth(), window.getHeight(), screenScale());
+		return notificationLimits(window);
+	}
+
+	static UiScale notificationLimits(Window window) {
+		UiScale range = UiScale.notifications(window.getWidth(), window.getHeight(), screenScale());
+		return OverlaySpace.fit(range, window.getHeight(), mcScale(), NotificationLayout.STACK_HEIGHT);
+	}
+
+	static float unitsPerGamePixel(int virtualWidth) {
+		// The virtual size is rounded down. Round the protected area up.
+		return (virtualWidth + 1f) * mcScale() / Math.max(1, Minecraft.getInstance().getWindow().getWidth());
 	}
 
 	private static UiScale hudLimits(boolean preview) {
 		Window window = Minecraft.getInstance().getWindow();
 		int[] size = Hud.size(preview);
-		return UiScale.accounts(window.getWidth(), window.getHeight(), size[0], size[1], screenScale());
+		UiScale range = UiScale.accounts(window.getWidth(), window.getHeight(), size[0], size[1], screenScale());
+		return OverlaySpace.fit(range, window.getHeight(), mcScale(), size[1] + 12);
 	}
 
 	static float hubScale() {
@@ -516,7 +527,7 @@ public final class Gfx {
 	}
 
 	public static String pingLabel(int ms) {
-		return ms < 0 ? "-" : L10n.t("twinly.unit.ms", ms);
+		return ms < 0 ? "—" : L10n.t("twinly.unit.ms", ms);
 	}
 
 	/** Three dots pulsing in turn, for "in progress". */

@@ -5,23 +5,27 @@ import dev.twinly.TwinlyConfig.HudAlignment;
 
 /** Shared geometry for the HUD and the position editor, in unscaled widget units. */
 record HudLayout(int count, int columns, int cellWidth, int cellHeight, int gap,
-		int width, int entriesHeight, int height, HudAlignment alignment) {
+		int width, int entriesHeight, int height, HudAlignment alignment, boolean stacked, boolean destinations) {
 	static final int LIMIT = 9;
 	static final int HEADER = 19;
 
 	static HudLayout of(TwinlyConfig config, int live, boolean preview) {
+		return of(config, live, preview, false);
+	}
+
+	static HudLayout of(TwinlyConfig config, int live, boolean preview, boolean destinations) {
 		int count = preview ? 2 : live;
 		int slots = Math.min(count, LIMIT);
 		boolean horizontal = config.hudHorizontal;
 		HudAlignment alignment = config.hudAlignment;
-		boolean stacked = alignment == HudAlignment.CENTER || alignment == HudAlignment.JUSTIFIED;
+
 		// Reserve stable slots; changing values must not make the panel jump or change scale.
 		int extras = HudMetrics.width(config, false);
 		int secondary = HudMetrics.width(config, true);
-		int cellWidth = stacked
-			? Math.max(horizontal ? 116 : 140, 75 + extras)
-			: 150 + extras;
-		int cellHeight = stacked ? (alignment == HudAlignment.JUSTIFIED ? 34 : 25) : horizontal ? 20 : 16;
+		boolean stacked = alignment == HudAlignment.CENTER && (extras > 0 || config.hudPing);
+		int cellWidth = stacked ? Math.max(140, 75 + extras) : 150 + extras;
+		int cellHeight = stacked ? 26 : horizontal ? 20 : 16;
+		if (destinations) cellHeight += HudRow.SUBTITLE;
 		if (secondary > 0) {
 			cellWidth = Math.max(cellWidth, secondary + 16);
 			cellHeight += HudMetrics.SECOND_LINE;
@@ -32,20 +36,16 @@ record HudLayout(int count, int columns, int cellWidth, int cellHeight, int gap,
 		int rows = (slots + columns - 1) / columns;
 		int width = Math.max(140, columns * (cellWidth + gap) + gap);
 		int entries = rows * (cellHeight + gap) + gap;
-		int height = HEADER + entries + (count > LIMIT ? 11 : 0) + (hints(config) ? 13 : 0) + 3;
-		return new HudLayout(count, columns, cellWidth, cellHeight, gap, width, entries, height, alignment);
+		int height = HEADER + entries + (count > LIMIT ? 11 : 0) + (hints(config, count) ? 13 : 0) + 3;
+		return new HudLayout(count, columns, cellWidth, cellHeight, gap, width, entries, height, alignment, stacked, destinations);
 	}
 
-	static boolean hints(TwinlyConfig config) {
-		return config.hudHints && !"OFF".equals(config.switchModifier);
+	static boolean hints(TwinlyConfig config, int live) {
+		return live > 1 && config.hudHints && !"OFF".equals(config.switchModifier);
 	}
 
 	int slots() {
 		return Math.min(count, LIMIT);
-	}
-
-	boolean stacked() {
-		return alignment == HudAlignment.CENTER || alignment == HudAlignment.JUSTIFIED;
 	}
 
 	int rowY(int index) {

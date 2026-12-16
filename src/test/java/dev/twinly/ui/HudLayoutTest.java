@@ -24,6 +24,71 @@ public final class HudLayoutTest {
 		}
 	}
 
+	private static void rows() {
+		for (int width : new int[] {140, 150, 208, 610}) {
+			for (float status : new float[] {0, 11, 26.5f, 52}) for (float extras : new float[] {0, 27, 69, 208}) {
+				float info = HudRow.infoWidth(status, extras);
+				for (boolean mention : new boolean[] {true, false}) {
+					float max = HudRow.nameLimit(width, false, mention, info);
+					if (max < 10) continue;
+					for (float name : new float[] {10, max}) {
+						var l = HudRow.of(HudAlignment.LEFT, width, false, name, mention, status, extras);
+						var r = HudRow.of(HudAlignment.RIGHT, width, false, name, mention, status, extras);
+						check(l.face() + r.face() + 8 == width && l.number() + r.number() == width, "identity mirrors");
+						check(l.name() + r.name() + name == width && l.mark() + r.mark() == width, "label and mention mirror");
+						check(l.status() + r.status() + status == width && l.metrics() + r.metrics() + extras == width,
+							"ping, bars and optional metrics mirror");
+						check(l.name() >= l.face() + 8 && l.name() + name <= l.metrics() && r.name() + name <= r.face(),
+							"identity and status within the row");
+						var j = HudRow.of(HudAlignment.JUSTIFIED, width, false, name, mention, status, extras);
+						check(j.face() == l.face() && (info == 0 ? j.name() + name + (mention ? 7 : 0)
+							: j.status() + status) == width - 7, "justify anchors, never stretches glyphs");
+						var c = HudRow.of(HudAlignment.CENTER, width, true, name, mention, status, extras);
+						check(c.number() - 3 + c.name() + name + (mention ? 7 : 0) == width
+							&& c.metrics() + c.status() + status == width, "center both groups independently");
+					}
+				}
+			}
+		}
+	}
+
+	private static void safeArea() {
+		var c = new TwinlyConfig();
+		int cases = 0;
+		for (int[] screen : new int[][] {{320, 240}, {440, 260}, {854, 480}, {1920, 1080}, {3440, 1440}, {1080, 1920}}) {
+			int w = screen[0], h = screen[1];
+			for (int gui = 1; gui <= Math.min(6, Math.min(w / 320, h / 240)); gui++) {
+				var range = OverlaySpace.fit(UiScale.notifications(w, h, gui), h, gui, NotificationLayout.STACK_HEIGHT);
+				for (int percent : new int[] {1, 2, 37, 63, 99, 100}) {
+					float scale = range.pixels(percent);
+					int sw = (int) (w / scale), sh = (int) (h / scale);
+					float units = (sw + 1f) * gui / w;
+					for (int i = 0; i <= 100; i++) {
+						c.notificationX = i / 100f;
+						c.notificationY = 1f;
+						int bottom = NotificationLayout.bottom(c, sw, sh, units);
+						var b = NotificationLayout.at(c, sw, bottom, 40);
+						check(b.y() + b.height() <= sh - 8 && b.firstY(false, 175, bottom) >= 8 + 135,
+							"stack fits above hotbar");
+						if ((b.x() + b.width()) * scale > w / 2f - 120 * gui && b.x() * scale < w / 2f + 120 * gui)
+							check((b.y() + b.height()) * scale <= h - 27 * gui, "hotbar offhand guard");
+						NotificationLayout.place(c, sw, sh, b.x(), b.y(), b.height(), units);
+						check(b.equals(NotificationLayout.at(c, sw, NotificationLayout.bottom(c, sw, sh, units), 40)),
+							"toast drag with independent scale");
+						cases++;
+					}
+					for (int[] box : new int[][] {{150, 38}, {150, 67}, {260, 214}, {730, 471}}) {
+						var zoom = OverlaySpace.fit(UiScale.accounts(w, h, box[0], box[1], gui), h, gui, box[1] + 12).pixels(percent);
+						int vw = (int) (w / zoom), vh = (int) (h / zoom);
+						int bottom = OverlaySpace.bottom(vw, vh, (vw - box[0]) / 2, box[0], (vw + 1f) * gui / w);
+						check(vw >= box[0] + 12 && bottom >= box[1] + 12, "entire HUD fits over vanilla bar");
+					}
+				}
+			}
+		}
+		System.out.println("OVERLAY_SAFE_AREA_PASS " + cases + " hotbar/drag checks");
+	}
+
 	private static void notificationLayout() {
 		Gson gson = new Gson();
 		TwinlyConfig c = gson.fromJson("{\"notificationScalePercent\":57}", TwinlyConfig.class);
@@ -69,6 +134,7 @@ public final class HudLayoutTest {
 
 	public static void main(String[] args) {
 		notificationLayout();
+		safeArea();
 		for (int width : new int[] {48, 73, 116}) {
 			int last = 1;
 			for (int q = -20; q <= width * 4 + 20; q++) {
@@ -182,7 +248,7 @@ public final class HudLayoutTest {
 		for (SessionInfoField field : SessionInfoField.values()) {
 			var option = HudMetrics.option(field);
 			boolean supported = switch (field) {
-				case CPU, CHUNKS, HEALTH, HUNGER, ALLOCATIONS, CHUNK_MEMORY, PACKETS -> true;
+				case CPU, CHUNKS, HEALTH, HUNGER, ALLOCATIONS, CHUNK_MEMORY, PACKETS, PING -> true;
 				default -> false;
 			};
 			check((option != null) == supported, "HUD whitelist: " + field);
@@ -196,10 +262,12 @@ public final class HudLayoutTest {
 				check(saved.sessionDetails.equals(SessionInfoField.defaults(false)), "HUD independent of details");
 			}
 		}
+		check(c.hudPing && !gson.fromJson("{\"hudPing\":false}", TwinlyConfig.class).hudPing, "legacy ping and opt-out");
+		rows();
 		int checks = 0;
 		for (HudAlignment alignment : HudAlignment.values()) {
 			c.hudAlignment = alignment;
-			for (int flags = 0; flags < 512; flags++) {
+			for (int flags = 0; flags < 1024; flags++) {
 				c.hudCpu = (flags & 1) != 0;
 				c.hudChunks = (flags & 2) != 0;
 				c.hudHealth = (flags & 4) != 0;
@@ -209,6 +277,7 @@ public final class HudLayoutTest {
 				c.hudChunkMemory = (flags & 64) != 0;
 				c.hudAllocations = (flags & 128) != 0;
 				c.hudPackets = (flags & 256) != 0;
+				c.hudPing = (flags & 512) != 0;
 				for (int live : new int[] {0, 1, 2, 3, 5, 7, 8, 9, 10, 20}) {
 					check(HudLayout.of(c, live, true).equals(HudLayout.of(c, 2, false)), "fixed, realistic preview");
 					var layout = HudLayout.of(c, live, false);
@@ -219,8 +288,14 @@ public final class HudLayoutTest {
 						check(layout.cellHeight() >= 16 + HudMetrics.SECOND_LINE, "secondary baseline fits");
 					}
 					if (live >= 2) check((layout.columns() >= 2) == c.hudHorizontal, "horizontal panel keeps two columns");
-					check(layout.stacked() == (alignment == HudAlignment.CENTER || alignment == HudAlignment.JUSTIFIED),
-						"name above ping");
+					check(layout.stacked() == (alignment == HudAlignment.CENTER && (HudMetrics.width(c, false) > 0 || c.hudPing)),
+						"only a centered row with data needs a second baseline");
+					check(HudLayout.hints(c, live) == (live > 1 && c.hudHints), "no switch hint when alone");
+					if (live > 1) {
+						var repeated = HudLayout.of(c, live, false, true);
+						check(repeated.cellHeight() == layout.cellHeight() + HudRow.SUBTITLE && repeated.destinations(),
+							"same account on multiple servers");
+					}
 					for (int i = 0; i < layout.slots(); i++) {
 						int x = layout.columnX(i);
 						int y = layout.rowY(i);

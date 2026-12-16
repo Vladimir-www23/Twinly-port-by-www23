@@ -3,7 +3,6 @@ package dev.twinly.ui;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.twinly.L10n;
 import dev.twinly.TwinlyConfig;
-import dev.twinly.UiScale;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -33,7 +32,7 @@ final class NotificationEditScreen extends TwinlyScreen {
 	private float toastScale() {
 		if (!dragging(scaleSlider)) return Gfx.notificationScale();
 		var window = minecraft.getWindow();
-		return UiScale.notifications(window.getWidth(), window.getHeight(), Gfx.screenScale())
+		return Gfx.notificationLimits(window)
 			.pixels(scaleSlider.preview(TwinlyConfig.get().notificationScalePercent));
 	}
 
@@ -99,8 +98,9 @@ final class NotificationEditScreen extends TwinlyScreen {
 	}
 
 	private void move(float scale) {
-		NotificationLayout.place(TwinlyConfig.get(), Gfx.uiWidth(scale), Gfx.uiHeight(scale),
-			(float) Gfx.mouseX(scale) - grabX, (float) Gfx.mouseY(scale) - grabY, preview.height());
+		int sw = Gfx.uiWidth(scale);
+		NotificationLayout.place(TwinlyConfig.get(), sw, Gfx.uiHeight(scale),
+			(float) Gfx.mouseX(scale) - grabX, (float) Gfx.mouseY(scale) - grabY, preview.height(), Gfx.unitsPerGamePixel(sw));
 	}
 
 	@Override

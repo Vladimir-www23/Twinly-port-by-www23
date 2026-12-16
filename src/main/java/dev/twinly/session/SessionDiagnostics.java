@@ -57,5 +57,7 @@ public final class SessionDiagnostics {
 		// Do not sample loadMetrics(): it can walk the deferred queue and loaded chunks.
 		SwitchDiagnostics.session(owner(s), flags, s.packetsPerSecond(), Math.round(s.tickMicros() * 1000.0),
 			s.deferredChunks(), rx, tx);
+		s.latency.sample(owner(s), connection != null && connection.isConnected()
+			&& !connection.isMemoryConnection() && !s.reconfiguring && s.listener() != null);
 	}
 }

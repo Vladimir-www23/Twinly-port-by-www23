@@ -14,7 +14,6 @@ import net.minecraft.client.ClientRecipeBook;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.network.protocol.ping.ClientboundPongResponsePacket;
-import net.minecraft.util.Util;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -79,14 +78,17 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handlePongResponse", at = @At("HEAD"))
 	private void twinly$pong(ClientboundPongResponsePacket packet, CallbackInfo ci) {
 		Session s = SessionManager.byConnection(((ClientCommonPacketListenerImpl) (Object) this).connection);
-		if (s != null) s.onPong(Util.getMillis() - packet.time());
+		if (s != null) s.onPong(packet.time());
 	}
 
 	@Inject(method = "handleRespawn", at = @At("HEAD"))
 	private void twinly$respawnNewWorld(ClientboundRespawnPacket packet, CallbackInfo ci) {
-		if (SwitchDiagnostics.enabled() && Minecraft.getInstance().isSameThread()) {
+		if (Minecraft.getInstance().isSameThread()) {
 			Session s = SessionManager.byConnection(((ClientPacketListener) (Object) this).getConnection());
-			if (s != null && !s.closed) SwitchDiagnostics.trigger(Kind.RESPAWN_BEGIN, SessionDiagnostics.owner(s));
+			if (s != null && !s.closed) {
+				s.resetPing();
+				SwitchDiagnostics.trigger(Kind.RESPAWN_BEGIN, SessionDiagnostics.owner(s));
+			}
 		}
 		ChunkDeferral.onNewWorld();
 	}

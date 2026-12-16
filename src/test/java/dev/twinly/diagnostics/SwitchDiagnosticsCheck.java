@@ -33,6 +33,11 @@ public final class SwitchDiagnosticsCheck {
 		closeTail();
 		streamSamples();
 		bounds();
+		focusedAndIdle();
+		automatic();
+		network();
+		stackSignals();
+		crowdedTail();
 		export();
 		System.out.println("Switch diagnostics checks passed");
 	}
@@ -169,7 +174,10 @@ public final class SwitchDiagnosticsCheck {
 		r.frame(t + SwitchDiagnostics.CLOSE_TAIL + 2, 5);
 		var trace = r.snapshots().getFirst();
 		check(trace.compact() && !trace.overflow() && trace.reading().complete(), "compact ring survives 1000 FPS");
-		check(trace.data().time.length <= Recorder.COMPACT_SIZE && !r.activeAt(t + 61 * SECOND), "hard close cap");
+		check(trace.data().time.length <= Recorder.COMPACT_SIZE
+			&& trace.data().time[trace.data().time.length - 1] <= t + SwitchDiagnostics.CLOSE_TAIL, "hard close cap");
+		check(r.snapshots().size() == 2 && r.snapshots().getLast().trigger() == Kind.AUTO_STALL,
+			"the second gap ends after the hard cap and has a separate window");
 		check(find(trace, Kind.BACKGROUND_CLOSE, closed, -4) >= 0 && find(trace, Kind.BACKGROUND_CLEANUP, closed, -4) >= 0,
 			"close and cleanup retained after full ring wraps");
 		check(find(trace, Kind.QUIET_RELOAD_WAIT, 0, 0) >= 0 && find(trace, Kind.LONG_FRAME, 0, 5) >= 0, "late stall retained");
@@ -225,6 +233,165 @@ public final class SwitchDiagnosticsCheck {
 		for (int i = 1; i < last.data().time.length; i++) {
 			check(last.data().time[i] >= last.data().time[i - 1], "chronology after wraparound");
 		}
+	}
+
+	/** Stable 50fps synthetic play, independent of real scheduler speed. */
+	private static long play(Recorder r, long t, int frames) {
+		for (int i = 0; i < frames; i++) r.frame(t += SECOND / 50, 1);
+		return t;
+	}
+
+	private static void focusedAndIdle() {
+		int normal = 1 | 2 | 128;
+		check(SwitchDiagnostics.focusedPlay(normal) && SwitchDiagnostics.focusedPlay(normal | 4), "mouse optional");
+		for (int bit : new int[]{1, 2, 8, 16, 32, 64, 128}) {
+			check(!SwitchDiagnostics.focusedPlay(normal ^ bit), "non-playing condition " + bit);
+		}
+		Recorder r = new Recorder();
+		r.start(0);
+		r.frame(0, 1, true);
+		r.frame(SECOND, 1, false);
+		r.frame(2 * SECOND, 1, false);
+		check(!r.canSample(2 * SECOND + SECOND / 2), "no sampling while idle");
+		r.frame(3 * SECOND, 1, true);
+		for (int i = 1; i <= 200; i++) r.frame(3 * SECOND + i * SECOND / 10, 1);
+		check(r.snapshots().isEmpty(), "focus transitions and steady 10fps must not fill the recorder");
+		r.stop();
+	}
+
+	private static void automatic() {
+		Recorder r = new Recorder();
+		r.start(0);
+		r.frame(0, 1);
+		long t = play(r, 0, 150);
+		check(r.canSample(t + SECOND / 2) && !r.canSample(t + 2 * SECOND + 1), "bounded pre-trigger sampling");
+		r.add(t + 350_000_000L, Kind.STALL_SAMPLE, 350_000_000L, 1);
+		r.add(t + 350_000_000L, Kind.STALL_CONTEXT, 350_000_000L, 36);
+		r.add(t + 470_000_000L, Kind.SLOW_TICK, 460_000_000L, 0);
+		r.frame(t += 475_000_000L, 1);
+		var first = r.snapshots().getFirst();
+		check(first.trigger() == Kind.AUTO_STALL && !first.reading().complete(), "first automatic trace without any switch");
+		check(first.data().time[0] == SECOND && first.reading().baselineNs() == 20_000_000L
+			&& first.reading().peakNs() == 475_000_000L, "two seconds before the gap, not before its return");
+		check(find(first, Kind.STALL_CONTEXT, 36, 0) >= 0 && find(first, Kind.SLOW_TICK, 0, 0) >= 0,
+			"preserve evidence collected before the trigger");
+		t = play(r, t, 70);
+		r.frame(t += 130_000_000L, 1);
+		t = play(r, t, 99);
+		check(r.snapshots().size() == 1 && !r.snapshots().getFirst().reading().complete(), "cluster shares a longer tail");
+		t = play(r, t, 1);
+		check(r.snapshots().getFirst().reading().complete(), "full tail recorded after last spike");
+		t = play(r, t, 4000);
+		r.frame(t += 434_000_000L, 1);
+		t = play(r, t, 150);
+		r.frame(t += 120_000_000L, 1);
+		t = play(r, t, 150);
+		check(r.snapshots().size() == 3 && r.snapshots().getLast().reading().peakNs() == 120_000_000L, "relative frame spike");
+		int manual = r.begin(t, Kind.MANUAL, 0);
+		t = play(r, t, 150);
+		int close = r.begin(t, Kind.BACKGROUND_CLOSE, -2);
+		r.event(t + 1, Kind.BACKGROUND_CLEANUP, 0, -2);
+		for (int i = 0; i < 40; i++) {
+			int id = r.begin(t += 1000, Kind.SWITCH_BEGIN, -3);
+			r.end(id, t + 1);
+		}
+		var retained = r.snapshots();
+		check(retained.size() == 8 && retained.get(0).reading().peakNs() == 475_000_000L
+			&& retained.get(1).reading().peakNs() == 434_000_000L, "strongest distinct gaps survive a switch burst");
+		check(retained.get(2).id() == manual && retained.get(3).id() == close, "manual and close survive");
+		r.stop();
+		check(!r.snapshots().getLast().reading().complete(), "early stop freezes partial, never invents a tail");
+		Recorder dense = new Recorder();
+		dense.start(0);
+		t = play(dense, 0, 150);
+		for (int i = 0; i < 61; i++) dense.frame(t += SECOND / 2, 1);
+		check(dense.snapshots().size() == 1 && dense.snapshots().getFirst().timeout(), "cluster cannot extend forever");
+	}
+
+	private static void network() {
+		Recorder r = new Recorder();
+		r.start(SECOND);
+		long t = play(r, SECOND, 180);
+		r.pong(t, -7, 13, t - 300_000_000L, t, 0, 10_000_000L);
+		check(r.snapshots().isEmpty(), "never compare with a pre-opt-in RTT");
+		r.pong(t, -7, 14, t - 100_000_000L, t, t - SECOND, -1);
+		r.pong(t, -7, 15, t - 300_000_000L, t, t - SECOND, 20_000_000L);
+		r.pingState(t, 7, true, t - 300_000_000L, t, 6 * SECOND);
+		r.pingState(t, -8, true, 0, 2 * SECOND, 6 * SECOND);
+		r.pingState(t, -9, false, t - SECOND, t, 6 * SECOND);
+		t = play(r, t, 100);
+		var net = r.snapshots().getFirst();
+		check(net.trigger() == Kind.AUTO_RTT && net.reading().complete() && net.reading().peakNs() == 20_000_000L,
+			"a network-only spike must not imply a slow client frame");
+		int result = find(net, Kind.PING_RTT, 15, -7);
+		int delta = find(net, Kind.PING_ABS_DELTA, 15, -7);
+		check(result >= 0 && net.data().duration[result] == 300_000_000L && delta >= 0
+			&& net.data().duration[delta] == 280_000_000L, "raw RTT and adjacent change, role at send");
+		check(find(net, Kind.PING_ABS_DELTA, 13, -7) < 0 && find(net, Kind.PING_ABS_DELTA, 14, -7) < 0,
+			"missing or unrecorded previous sample");
+		check(find(net, Kind.PING_STATUS, 1, 7) >= 0 && find(net, Kind.PING_STATUS, 0, -8) >= 0
+			&& find(net, Kind.PING_STATUS, 3, -9) >= 0, "fresh / no measurement / no connection");
+		t = play(r, t, 200);
+		r.begin(t, Kind.MANUAL, 0);
+		r.pingState(t, 7, true, t - 7 * SECOND, t - 6 * SECOND, 6 * SECOND);
+		r.pong(t, 7, 16, SECOND - 1, t, SECOND - 2, 200);
+		var tail = r.snapshots().getLast();
+		int stale = find(tail, Kind.PING_STATUS, 2, 7);
+		check(stale >= 0 && tail.data().duration[stale] == 6 * SECOND && find(tail, Kind.PING_RTT, 16, 7) < 0,
+			"unanswered is stale, not zero RTT, no echo from before enabled");
+		for (int i = 0; i < 12; i++) r.begin(t + i, Kind.SWITCH_BEGIN, -2);
+		check(r.snapshots().getFirst().trigger() == Kind.AUTO_RTT, "retain representative network-only event");
+	}
+
+	private static void stackSignals() {
+		var lock = new StackTraceElement("java.util.concurrent.locks.ReentrantLock", "lock", "private", 0);
+		var clear = new StackTraceElement("journeymap.client.model.region.ImageHolder", "clear", "unexported", 0);
+		var reset = new StackTraceElement("journeymap.client.JourneymapClient", "reset", null, 0);
+		var theme = new StackTraceElement("journeymap.client.io.ThemeLoader", "loadThemeFromFile", null, 0);
+		var file = new StackTraceElement("sun.nio.ch.FileDispatcherImpl", "read", null, 0);
+		check(SwitchDiagnostics.context(new StackTraceElement[]{lock, clear, reset}, Thread.State.WAITING) == (4 | 32 | 128),
+			"map image lock and map reset");
+		check(SwitchDiagnostics.context(new StackTraceElement[]{clear}, Thread.State.RUNNABLE) == 16, "clear need not wait");
+		check(SwitchDiagnostics.context(new StackTraceElement[]{file, theme}, Thread.State.RUNNABLE) == (16 | 1 | 64),
+			"file API and theme on same stack");
+	}
+
+	private static void crowdedTail() {
+		Recorder r = new Recorder();
+		r.start(0);
+		long t = 3 * SECOND;
+		r.frame(0, 1);
+		for (int i = 1; i <= 63_000; i++) {
+			long now = i * 1_000_000L;
+			if (now == t) {
+				r.begin(now, Kind.BACKGROUND_CLOSE, -17);
+				r.event(now, Kind.BACKGROUND_CLEANUP, 0, -17);
+			}
+			if (i % 500 == 0) {
+				for (int s = 1; s <= 16; s++) {
+					int owner = s == 1 ? s : -s;
+					r.session(now, owner, 9, 20, 2000, 4, i, 3L * i);
+					r.pingState(now, owner, true, now - 25_000_000L, now, 6 * SECOND);
+					if (i % 2000 == 0) {
+						r.add(now, Kind.PING_SENT, 0, i / 2000, owner);
+						r.pong(now, owner, i / 2000, now - 25_000_000L, now, now - SECOND, 27_000_000L);
+					}
+				}
+				for (int j = 0; j < 6; j++) r.add(now, Kind.HUD_CALLS, 0, i);
+			}
+			if (i % 100 == 0) {
+				r.add(now, Kind.INPUT_STATE, 0, 135, 1);
+				r.add(now, Kind.SODIUM_VISIBLE, 0, 732, 1);
+				r.add(now, Kind.CENTER_AVAILABLE, 0, 1, 1);
+				r.add(now, Kind.GC_SAMPLE, 0, 0);
+			}
+			r.add(now, Kind.GAME_RENDER, 700_000, 0);
+			r.frame(now, 1);
+		}
+		var trace = r.snapshots().getFirst();
+		check(trace.compact() && trace.reading().complete() && !trace.overflow(), "16-session tail, 1000fps, no lost milestones");
+		check(find(trace, Kind.PING_RTT, 31, -16) >= 0 && find(trace, Kind.SODIUM_VISIBLE, 732, 1) >= 0,
+			"compact trace retains renderer and last session's RTT");
 	}
 
 	private static void export() throws Exception {

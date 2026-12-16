@@ -5,7 +5,7 @@ import dev.twinly.SessionInfoField;
 import dev.twinly.TwinlyConfig;
 import dev.twinly.session.Session;
 import java.util.Map;
-import java.util.StringJoiner;
+import java.util.ArrayList;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
@@ -24,7 +24,9 @@ final class HudMetrics {
 		FOOD(SessionInfoField.HUNGER, 38, c -> c.hudFood, (c, v) -> c.hudFood = v),
 		MEMORY(SessionInfoField.CHUNK_MEMORY, 98, c -> c.hudChunkMemory, (c, v) -> c.hudChunkMemory = v),
 		ALLOCATIONS(SessionInfoField.ALLOCATIONS, 84, c -> c.hudAllocations, (c, v) -> c.hudAllocations = v),
-		PACKETS(SessionInfoField.PACKETS, 60, c -> c.hudPackets, (c, v) -> c.hudPackets = v);
+		PACKETS(SessionInfoField.PACKETS, 60, c -> c.hudPackets, (c, v) -> c.hudPackets = v),
+		// The status slot (ping text + bars) is drawn separately, never as a numeric pin.
+		PING(SessionInfoField.PING, 0, c -> c.hudPing, (c, v) -> c.hudPing = v);
 
 		final SessionInfoField field;
 		final int width;
@@ -68,8 +70,9 @@ final class HudMetrics {
 	static Lines lines(@Nullable Session session, int index) {
 		TwinlyConfig c = TwinlyConfig.get();
 		int flags = 0;
-		for (Option option : OPTIONS) if (option.selected.test(c)) flags |= 1 << option.ordinal();
+		for (Option option : OPTIONS) if (option != Option.PING && option.selected.test(c)) flags |= 1 << option.ordinal();
 		if (flags == 0) return EMPTY;
+		if (c.hudAlignment == TwinlyConfig.HudAlignment.RIGHT) flags |= 1 << OPTIONS.length;
 		// The editor never touches a real player or level.
 		boolean first = index == 0;
 		if (session == null) return format(c, first ? 3.2 : 0.4, first ? 441 : 169, first ? 20 : 16,
@@ -92,8 +95,8 @@ final class HudMetrics {
 
 	private static Lines format(TwinlyConfig c, double cpu, int chunks, int health, int food,
 			long chunkBytes, long allocations, int packets) {
-		var primary = new StringJoiner(" · ");
-		var secondary = new StringJoiner(" · ");
+		var primary = new ArrayList<String>();
+		var secondary = new ArrayList<String>();
 		if (c.hudCpu) primary.add(L10n.t("twinly.hud.cpu", cpu < 0 ? "-" : AccountLoadDisplay.decimal(cpu, 2) + "%"));
 		if (c.hudChunks) primary.add(L10n.t("twinly.hud.chunks", chunks < 0 ? "-" : Integer.toString(chunks)));
 		if (c.hudHealth) primary.add(L10n.t("twinly.hud.health", health < 0 ? "-" : Integer.toString(health)));
@@ -103,6 +106,8 @@ final class HudMetrics {
 			: "≈" + L10n.t("twinly.info.mib", AccountLoadDisplay.decimal(chunkBytes / 1048576.0, 1))));
 		if (c.hudAllocations) extra.add(L10n.t("twinly.hud.allocations", AccountLoadDisplay.rate(allocations)));
 		if (c.hudPackets) extra.add(L10n.t("twinly.hud.packets", packets < 0 ? "-" : Integer.toString(packets)));
-		return new Lines(primary.toString(), secondary.toString());
+		boolean right = c.hudAlignment == TwinlyConfig.HudAlignment.RIGHT;
+		return new Lines(String.join(" · ", right ? primary.reversed() : primary),
+			String.join(" · ", right ? secondary.reversed() : secondary));
 	}
 }

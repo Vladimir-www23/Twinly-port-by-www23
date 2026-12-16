@@ -31,11 +31,7 @@ final class HubConnectModal implements HubModal {
 	private int selected;
 	private boolean dropdown;
 
-	HubConnectModal(HubScreen hub, @Nullable Account preselect) {
-		this(hub, preselect, null);
-	}
-
-	HubConnectModal(HubScreen hub, @Nullable Account preselect, @Nullable LanWorld lan) {
+	HubConnectModal(HubScreen hub, @Nullable LanWorld lan) {
 		this.hub = hub;
 		this.lan = lan;
 		if (lan != null) {
@@ -68,16 +64,6 @@ final class HubConnectModal implements HubModal {
 		}
 		servers.add(new ServerOption(L10n.t("twinly.connect.other_address"), L10n.t("twinly.connect.other_address_sub"), null));
 		address.onEnter = this::connect;
-		if (preselect != null) {
-			chosen.add(preselect.id);
-			for (int i = 0; i < servers.size(); i++) {
-				ServerData server = servers.get(i).data;
-				if (server == null || SessionManager.sessionOf(preselect, SessionEndpoint.of(server.ip)) == null) {
-					selected = i;
-					break;
-				}
-			}
-		}
 	}
 
 	@Override
@@ -85,7 +71,7 @@ final class HubConnectModal implements HubModal {
 		if (custom()) hub.focus(address);
 	}
 
-	void choose(Account a) {
+	private void choose(Account a) {
 		if (lan != null) chosen.clear();
 		chosen.add(a.id);
 	}
@@ -126,7 +112,7 @@ final class HubConnectModal implements HubModal {
 	}
 
 	private void connect() {
-		if (SessionConnector.isForegroundBusy()) return;
+		if (dropdown || SessionConnector.isForegroundBusy()) return;
 		ServerData target = target();
 		if (target == null || chosen.isEmpty() || (lan != null && chosen.size() != 1)) return;
 		if (SessionManager.warnIfRecording()) return;
@@ -145,7 +131,7 @@ final class HubConnectModal implements HubModal {
 	}
 
 	private void connectForeground() {
-		if (lan != null || LanWorld.hosting()) return;
+		if (dropdown || lan != null || LanWorld.hosting() || SessionConnector.isForegroundBusy()) return;
 		ServerData target = target();
 		if (target == null) return;
 		List<Account> selected = candidates(target).stream().filter(a -> chosen.contains(a.id)).toList();
@@ -199,13 +185,14 @@ final class HubConnectModal implements HubModal {
 			}
 		}
 		yy += 14;
-		int listH = Math.max(1, y + h - 66 - yy);
+		int by = y + h - 32;
+		int listH = Math.max(1, by - 6 - yy);
 		if (list.isEmpty()) {
 			float my = yy + listH / 2f;
 			String none = lan != null ? L10n.t(lan.equals(LanWorld.current()) ? "twinly.lan.no_accounts" : "twinly.lan.expired")
 				: L10n.t(AccountStore.all().isEmpty() ? "twinly.connect.no_accounts" : "twinly.connect.all_online");
-			Gfx.textCenter(g, none, Gfx.S, 8, x + w / 2f, my - 6, Theme.TEXT);
-			Gfx.textCenter(g, L10n.t(lan == null ? "twinly.connect.add_below" : "twinly.lan.add"), Gfx.R, 7, x + w / 2f, my + 7, Theme.TEXT_DIM);
+			Gfx.textCenter(g, Gfx.ellipsize(none, Gfx.S, 8, iw), Gfx.S, 8, x + w / 2f, my - 6, Theme.TEXT);
+			Gfx.textCenter(g, Gfx.ellipsize(L10n.t("twinly.connect.add_in_accounts"), Gfx.R, 7, iw), Gfx.R, 7, x + w / 2f, my + 7, Theme.TEXT_DIM);
 		} else {
 			float off = hub.beginScroll(g, "add-list", ix, yy, iw, listH, list.size() * 22);
 			for (int i = 0; i < list.size(); i++) {
@@ -229,33 +216,28 @@ final class HubConnectModal implements HubModal {
 			hub.endScroll(g, "add-list", ix, yy, iw, listH);
 		}
 
-		int by = y + h - 32;
+		// Both actions stay put while selection changes or the account list scrolls.
 		boolean foregroundBusy = SessionConnector.isForegroundBusy();
+		boolean canJoin = !dropdown && !foregroundBusy && target != null;
+		int gw = iw;
 		if (lan == null && !LanWorld.hosting()) {
-			String foregroundLabel = L10n.t(foregroundBusy ? "twinly.connect.preparing" : "twinly.btn.connect_foreground");
-			int foregroundW = Math.min(hub.buttonWidth(foregroundLabel), iw);
-			int foregroundX = ix + iw - foregroundW;
-			hub.button(g, foregroundX, by - 24, foregroundW, 20, foregroundLabel, 0, TwinlyScreen.Style.SECONDARY,
-				target != null && selectedCount == 1 && !foregroundBusy, this::connectForeground);
-			if (hub.hovered(foregroundX, by - 24, foregroundW, 20) && !dropdown) {
-				hub.tooltip(L10n.t(selectedCount == 1 ? "twinly.tip.foreground_manual" : "twinly.tip.foreground_one"));
+			String label = L10n.t(foregroundBusy ? "twinly.connect.preparing" : "twinly.btn.connect_foreground");
+			int fw = Math.round((iw - 6) * 0.56f);
+			gw = iw - 6 - fw;
+			hub.button(g, ix, by, fw, 20, Gfx.ellipsize(label, Gfx.S, 8, fw - 10), 0, TwinlyScreen.Style.SECONDARY,
+				canJoin && selectedCount == 1, this::connectForeground);
+			if (!dropdown && hub.hovered(ix, by, fw, 20)) {
+				hub.tooltip(L10n.t(selectedCount != 1 ? "twinly.tip.foreground_one"
+					: target == null ? "twinly.tip.enter_address" : "twinly.tip.foreground_manual"));
 			}
 		}
 		String go = lan != null || selectedCount == 0 ? L10n.t("twinly.btn.connect") : L10n.t("twinly.btn.connect_count", selectedCount);
-		int gw = hub.buttonWidth(go);
-		hub.button(g, ix + iw - gw, by, gw, 20, go, 0, TwinlyScreen.Style.PRIMARY,
-			target != null && selectedCount > 0 && !foregroundBusy, this::connect);
-		int nx = ix;
-		String off = L10n.t("twinly.account.offline");
-		int ow = hub.buttonWidth(off, Icon.ADD);
-		hub.button(g, nx, by, ow, 20, off, Icon.ADD, TwinlyScreen.Style.SECONDARY, true, () -> hub.openModal(new HubAuthModals.Offline(hub, this)));
-		nx += ow + 6;
-		int mw = hub.buttonWidth("Microsoft", Icon.ADD);
-		if (nx + mw < ix + iw - gw - 6) {
-			hub.button(g, nx, by, mw, 20, "Microsoft", Icon.ADD, TwinlyScreen.Style.SECONDARY, true, () -> hub.openModal(new HubAuthModals.Microsoft(hub, this)));
+		hub.button(g, ix + iw - gw, by, gw, 20, Gfx.ellipsize(go, Gfx.S, 8, gw - 10), 0, TwinlyScreen.Style.PRIMARY,
+			canJoin && selectedCount > 0, this::connect);
+		if (!dropdown && hub.hovered(ix + iw - gw, by, gw, 20)) {
+			if (target == null) hub.tooltip(L10n.t("twinly.tip.enter_address"));
+			else if (selectedCount == 0) hub.tooltip(L10n.t("twinly.tip.pick_accounts"));
 		}
-		if (target == null && selectedCount > 0 && hub.hovered(ix + iw - gw, by, gw, 20)) hub.tooltip(L10n.t("twinly.tip.enter_address"));
-		if (target != null && selectedCount == 0 && hub.hovered(ix + iw - gw, by, gw, 20)) hub.tooltip(L10n.t("twinly.tip.pick_accounts"));
 
 		if (dropdown) {
 			int oy = selY + 24;

@@ -39,7 +39,10 @@ public abstract class ClientCommonPacketListenerImplMixin {
 		if (!Minecraft.getInstance().isSameThread()) return;
 		Session session = SessionManager.byConnection(connection);
 		SwitchDiagnostics.trigger(Kind.TRANSFER_BEGIN, SessionDiagnostics.owner(session));
-		if (session != null) JourneyCache.forget(session.id);
+		if (session != null) {
+			session.resetPing();
+			JourneyCache.forget(session.id);
+		}
 		if (!LanWorld.hosting()) return;
 		if (session == null || LanWorld.isHost(session)) return;
 		SwitchDiagnostics.mark(Kind.TRANSFER_BLOCKED, 0, SessionDiagnostics.owner(session));

@@ -55,3 +55,6 @@ run-server/
 *.key
 accounts.json
 
+
+# Python release tooling
+__pycache__/

@@ -42,7 +42,7 @@ final class HubSessionsTab {
 			LanWorld world = LanWorld.current();
 			r = hub.action(g, r, top, --remaining, L10n.t("twinly.lan.connect"), Icon.ADD, TwinlyScreen.Style.PRIMARY,
 				world == null ? L10n.t("twinly.lan.open") : null, () -> {
-					if (world != null && world.equals(LanWorld.current())) hub.openModal(new HubConnectModal(hub, null, world));
+					if (world != null && world.equals(LanWorld.current())) hub.openModal(new HubConnectModal(hub, world));
 				});
 			r = hub.action(g, r, top, --remaining, L10n.t("twinly.mixed.server"), Icon.SERVER, TwinlyScreen.Style.PRIMARY, null,
 				() -> hub.openModal(new HubConnectModal(hub, null)));
@@ -66,10 +66,10 @@ final class HubSessionsTab {
 		}
 
 		boolean wide = cw >= 380;
-		float nameX = cx + 34, serverX = cx + cw * 0.42f, pingR = cx + cw - 4;
+		float nameX = cx + 34, pingR = cx + cw - 4;
 		HubScreen.caption(g, "#", cx + 4, cy + 4);
 		HubScreen.caption(g, L10n.t("twinly.col.account"), nameX, cy + 4);
-		if (wide) HubScreen.caption(g, L10n.t("twinly.col.server"), serverX, cy + 4);
+		if (wide) Gfx.textCenter(g, L10n.t("twinly.col.server"), Gfx.S, 7, cx + cw * 0.58f, cy + 4, Theme.TEXT_MUTED);
 		HubScreen.captionRight(g, L10n.t("twinly.col.ping"), pingR, cy + 4);
 		int ly = cy + 11;
 		Gfx.rect(g, cx, ly, cw, 1f / Gfx.scale(), HubScreen.LINE);
@@ -94,7 +94,7 @@ final class HubSessionsTab {
 			int number = s.closed ? -1 : ++slot;
 			int rowHeight = HubScreen.ROW + (s.isPlayable() ? pins.height() : 0);
 			if (y + rowHeight >= ly && y <= ly + listH) {
-				drawRow(g, s, number, cx, y, cw, wide, nameX, serverX, pingR, rowHeight);
+				drawRow(g, s, number, cx, y, cw, wide, nameX, pingR, rowHeight);
 				if (rowHeight > HubScreen.ROW) pins.draw(hub, g, s, cx, y + HubScreen.ROW);
 			}
 			y += rowHeight;
@@ -122,7 +122,7 @@ final class HubSessionsTab {
 		hub.footer(g, L10n.t("twinly.sessions.footer", hint, hub.hubKey()), cx, cw, footerY);
 	}
 
-	private void drawRow(GuiGraphicsExtractor g, Session s, int number, int x, int y, int w, boolean wide, float nameX, float serverX, float pingR, int rowHeight) {
+	private void drawRow(GuiGraphicsExtractor g, Session s, int number, int x, int y, int w, boolean wide, float nameX, float pingR, int rowHeight) {
 		boolean active = s.isActive();
 		Session.Status st = s.status();
 		boolean online = st == Session.Status.ONLINE;
@@ -157,7 +157,19 @@ final class HubSessionsTab {
 		Faces.draw(g, Faces.skin(s), fx, fy, fs);
 		if (!online && !active) Gfx.rect(g, fx, fy, fs, fs, 0xA0121218);
 
+		// Unlike the optional HUD field, session ping never gives way to hover actions.
 		float right = pingR;
+		if (online) {
+			int ping = LanWorld.isHost(s) ? -1 : s.ping();
+			right -= Gfx.pingBars(g, right, mid + 3.5f, ping) + 4;
+			String p = Gfx.ellipsize(Gfx.pingLabel(ping), Gfx.R, 7, 38);
+			Gfx.textRight(g, p, Gfx.R, 7, right, mid, ping >= 0 ? Theme.TEXT_DIM : Theme.TEXT_MUTED);
+			right -= Gfx.width(p, Gfx.R, 7) + 8;
+		} else if (st != Session.Status.DISCONNECTED) {
+			Gfx.dots(g, right - 11, mid, Theme.WARN);
+			right -= 18;
+		}
+		float beforeActions = right;
 		int by = Math.round(mid) - 8;
 		Runnable chat = () -> hub.openModal(new HubChatModals.Chat(hub, s));
 		if (st == Session.Status.DISCONNECTED) {
@@ -197,58 +209,59 @@ final class HubSessionsTab {
 			if (playable) {
 				String playLabel = L10n.t("twinly.btn.play");
 				int bw = hub.buttonWidth(playLabel);
-				hub.button(g, Math.round(right) - bw, by, bw, 16, playLabel, 0, TwinlyScreen.Style.PRIMARY, true, play);
-				right -= bw + 6;
-			}
-		} else if (online) {
-			int ping = s.ping();
-			right -= Gfx.pingBars(g, right, mid + 3.5f, ping) + 4;
-			String p = Gfx.pingLabel(ping);
-			Gfx.textRight(g, p, Gfx.R, 7, right, mid, ping >= 0 ? Theme.TEXT_DIM : Theme.TEXT_MUTED);
-			right -= Gfx.width(p, Gfx.R, 7) + 8;
-		} else {
-			Gfx.dots(g, right - 11, mid, Theme.WARN);
-			right -= 18;
-		}
-
-		float tx = fx + fs + 7;
-		float nameMax = (wide ? serverX : right) - tx - 8;
-		String badge = active ? L10n.t("twinly.badge.active") : s.unreadChat > 0 ? (s.unreadChat > 99 ? "99+" : String.valueOf(s.unreadChat)) : null;
-		float bw = badge != null ? Gfx.width(badge, Gfx.S, 7) + 8 : 0;
-		if (nameMax - bw < 28) badge = null;
-		String shown = Gfx.ellipsize(s.name(), Gfx.S, 8, Math.max(20, nameMax - (badge != null ? bw + 5 : 0)));
-		Gfx.textMid(g, shown, Gfx.S, 8, tx, mid, online || active ? Theme.TEXT : Theme.TEXT_DIM);
-		if (badge != null) {
-			float bx = tx + Gfx.width(shown, Gfx.S, 8) + 5;
-			Gfx.round(g, bx, mid - 5, bw, 10, 3, active ? 0x335E52F2 : 0x1CFFFFFF);
-			Gfx.textMid(g, badge, Gfx.S, 7, bx + 4, mid, active ? Theme.ACCENT_HI : Theme.TEXT_DIM);
-		}
-
-		String line;
-		int color;
-		switch (st) {
-			case ONLINE -> {
-				line = s.serverAddress();
-				color = Theme.TEXT_DIM;
-				if (!active && s.pendingScreen() != null) {
-					line = L10n.t("twinly.status.pending_screen");
-					color = Theme.WARN;
+				if (wide && bw <= 72) {
+					hub.button(g, Math.round(right) - bw, by, bw, 16, playLabel, 0, TwinlyScreen.Style.PRIMARY, true, play);
+					right -= bw + 6;
+				} else {
+					hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.PLAY, Theme.ACCENT_HI, Theme.TEXT, playLabel, play);
+					right -= 18;
 				}
 			}
-			case DISCONNECTED -> {
-				line = s.disconnectReason != null ? s.disconnectReason.getString() : L10n.t("twinly.status.connection_closed");
-				color = 0xFFC2566A;
-			}
-			default -> {
-				line = s.statusMessage != null ? s.statusMessage.getString() : st.label() + "…";
-				color = Theme.WARN;
+		}
+
+		// Reserve the hover controls up front so a mention button never slides away from the pointer.
+		float tx = fx + fs + 7;
+		float nameLimit = wide ? Math.min(w * 0.30f, beforeActions - tx - 160)
+			: Math.min(right, beforeActions - 56) - tx - 3;
+		boolean mentions = s.unreadChat > 0;
+		String badge = mentions ? "@" + s.unreadChat : active ? L10n.t("twinly.badge.active") : null;
+		float bw = badge == null ? 0 : Gfx.width(badge, Gfx.S, 7) + 8;
+		if (!mentions && nameLimit - bw < 32) badge = null;
+		float nameY = wide ? mid : mid - 5;
+		String shown = Gfx.ellipsize(s.name(), Gfx.S, 8, nameLimit - (badge == null ? 0 : bw + 5));
+		Gfx.textMid(g, shown, Gfx.S, 8, tx, nameY, online || active ? Theme.TEXT : Theme.TEXT_DIM);
+		float end = tx + Gfx.width(shown, Gfx.S, 8);
+		if (hover && !shown.equals(s.name()) && hub.hovered(Math.round(tx), Math.round(nameY) - 5, Math.round(end - tx), 10)) hub.tooltip(s.name());
+		if (badge != null) {
+			float bx = end + 5;
+			boolean over = mentions && hover && hub.hovered(Math.round(bx), Math.round(nameY) - 5, Math.round(bw), 10);
+			Gfx.round(g, bx, nameY - 5, bw, 10, 3, over ? Theme.ACCENT : 0x335E52F2);
+			Gfx.textMid(g, badge, Gfx.S, 7, bx + 4, nameY, over ? Theme.TEXT : Theme.ACCENT_HI);
+			end = bx + bw;
+			if (mentions) {
+				if (over) hub.tooltip(L10n.t("twinly.sessions.open_mentions"));
+				// Registered after the row hit: open the session's chat, never switch the player.
+				hub.hit(Math.round(bx), Math.round(nameY) - 5, Math.round(bw), 10, chat);
 			}
 		}
+
+		boolean pending = online && !active && s.pendingScreen() != null;
+		String line = switch (st) {
+			case ONLINE -> SessionLabel.destination(s);
+			case DISCONNECTED -> s.disconnectReason != null ? s.disconnectReason.getString() : L10n.t("twinly.status.connection_closed");
+			default -> s.statusMessage != null ? s.statusMessage.getString() : st.label() + "…";
+		};
 		line = line.replace('\n', ' ');
-		if (wide) {
-			Gfx.textMid(g, Gfx.ellipsize(line, Gfx.R, 7, right - serverX - 8), Gfx.R, 7, serverX, mid, color);
-		} else if (!online || (!active && s.pendingScreen() != null)) {
-			if (hover && Gfx.width(line, Gfx.R, 7) > 0) hub.tooltip(line);
+		int color = online ? SessionLabel.COLOR : st == Session.Status.DISCONNECTED ? Theme.DANGER : Theme.WARN;
+		float start = wide ? end + 6 : tx;
+		float budget = Math.max(1, right - start - 3 - (pending ? 11 : 0));
+		float lineY = wide ? mid : mid + 5;
+		String display = online ? SessionLabel.fit(line, budget) : Gfx.ellipsize(line, Gfx.S, 7, budget);
+		float lineX = wide ? start + (budget - Gfx.width(display, Gfx.S, 7)) / 2 : start;
+		Gfx.textMid(g, display, Gfx.S, 7, lineX, lineY, color);
+		if (pending) Gfx.icon(g, Icon.WARNING, 8, lineX + Gfx.width(display, Gfx.S, 7) + 6, lineY, Theme.WARN);
+		if (hover && hub.hovered(Math.round(start), Math.round(lineY) - 5, Math.round(right - start), 10) && (pending || !display.equals(line))) {
+			hub.tooltip(pending ? line + "\n" + L10n.t("twinly.status.pending_screen") : line);
 		}
 	}
 }

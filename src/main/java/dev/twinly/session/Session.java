@@ -16,7 +16,6 @@ import net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
-import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.multiplayer.ProfileKeyPairManager;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.player.LocalPlayer;
@@ -80,6 +79,9 @@ public final class Session {
 	/** Non-null only for an account joining our own published world. */
 	@Nullable LanWorld lanWorld;
 
+	@Nullable SessionChat history;
+	public @Nullable ChatComponent chat() { return ctx.chat; }
+	public @Nullable SessionChat history() { return history; }
 	public int unreadChat;
 	public @Nullable Component lastChat;
 	public long lastChatAt;
@@ -91,11 +93,12 @@ public final class Session {
 	final java.util.Map<java.util.UUID, Integer> packStage = new java.util.HashMap<>();
 	/** Recipe/creative search indexes were skipped in the background and must be built on switch. */
 	boolean searchDirty;
-	/** Round trip measured with ping requests, smoothed; -1 until the first answer. */
-	private volatile int rtt = -1;
+	final SessionPing latency = new SessionPing();
 	long lastPingSent;
 	/** Recent chat, newest last. Kept for every session (on screen too) so the hub can show it. */
 	private final ArrayDeque<ChatLine> chatLog = new ArrayDeque<>();
+	private final ArrayDeque<ChatLine> mentions = new ArrayDeque<>();
+	private @Nullable List<ChatLine> cachedChat;
 	private static final int CHAT_LOG = 200;
 
 	/** Old scrollback must never send commands through a replacement connection. */
@@ -135,7 +138,9 @@ public final class Session {
 
 	/** The old backend is gone. New configuration prompts must still be kept when they arrive. */
 	void beginReconfiguration() {
+		if (history != null) history.endGuard();
 		reconfiguring = true;
+		resetPing();
 		pendingScreen = null;
 		deferred.clear();
 		ctx.clearPick();
@@ -144,6 +149,7 @@ public final class Session {
 	/** Keep account, reconnect address, reason and chat history, but not a live listener graph. */
 	void releaseClosed() {
 		if (!closed) throw new IllegalStateException("Cannot release an open session");
+		resetPing();
 		Connection old = connection;
 		if (old != null) {
 			retiredConnection = new WeakReference<>(old);
@@ -209,21 +215,20 @@ public final class Session {
 		return deferred.size();
 	}
 
-	/** Ping in ms: own measurement when the server answers ping requests, else the tab list value. */
+	/** Smoothed round trip in ms. Never reuse an old backend's tab-list value. */
 	public int ping() {
-		ClientPacketListener l = listener();
-		if (l == null) return -1;
-		int own = rtt;
-		if (own >= 0) return own;
-		PlayerInfo info = l.getPlayerInfo(user.getProfileId());
-		return info != null && info.getLatency() > 0 ? info.getLatency() : -1;
+		Connection c = connection;
+		if (closed || reconfiguring || c == null || c.isMemoryConnection() || !c.isConnected() || listener() == null) return -1;
+		return latency.display(System.nanoTime());
 	}
 
-	/** Network thread: a pong for one of our ping requests. */
-	public void onPong(long sample) {
-		if (sample < 0 || sample > 30_000) return;
-		int prev = rtt;
-		rtt = prev < 0 ? (int) sample : Math.round(prev * 0.6f + sample * 0.4f);
+	public void resetPing() {
+		latency.reset();
+	}
+
+	/** Network thread: do not assign a reply to whichever world is currently on screen. */
+	public void onPong(long key) {
+		if (!closed) latency.reply(key, System.nanoTime());
 	}
 
 	public @Nullable Screen pendingScreen() {
@@ -232,21 +237,37 @@ public final class Session {
 
 	/** Sends a chat line (or /command) from this account, whether on screen or in the background. Client thread only. */
 	public boolean say(String text) {
+		return say(text, listener(), true);
+	}
+
+	boolean ownsChat(@Nullable ClientPacketListener expected) {
+		if (expected == null || closed || reconfiguring || !isPlayable() || listener() != expected
+				|| (SessionManager.inBackground() && SessionManager.current() != this)) return false;
+		var player = player();
+		return player != null && player.connection == expected && expected.getConnection().isConnected()
+			&& SessionManager.byConnection(expected.getConnection()) == this;
+	}
+
+	boolean say(String text, @Nullable ClientPacketListener expected, boolean remember) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!mc.isSameThread()) throw new IllegalStateException("Session.say runs on the client thread");
 		String line = StringUtil.trimChatMessage(text.strip().replaceAll("\\s+", " "));
-		if (line.isEmpty() || (!isPlayable() && !isActive())) return false;
+		if (line.isEmpty() || !ownsChat(expected)) return false;
 		boolean[] sent = {false};
 		SessionManager.runIn(this, () -> {
 			ClientPacketListener c = mc.getConnection();
-			if (c == null || mc.player == null) return;
+			if (c == null || c != expected || mc.player == null || !ownsChat(expected)) return;
+			var abilities = mc.player.chatAbilities();
 			if (line.startsWith("/")) {
+				if (!abilities.canSendCommands()) return;
 				String cmd = line.substring(1).strip();
 				if (cmd.isEmpty() || cmd.length() > 256) return;
 				c.sendCommand(cmd);
 			} else {
+				if (!abilities.canSendMessages()) return;
 				c.sendChat(line);
 			}
+			if (remember && history != null) history.remember(line);
 			sent[0] = true;
 		});
 		return sent[0];
@@ -257,12 +278,66 @@ public final class Session {
 	}
 
 	public List<ChatLine> chatLog() {
-		return List.copyOf(chatLog);
+		if (cachedChat == null) cachedChat = List.copyOf(chatLog);
+		return cachedChat;
+	}
+
+	/** Read one retained message only, never a different one that arrived or replaced it. */
+	public @Nullable ChatLine nextMention() {
+		return mentions.peekFirst();
+	}
+
+	public void viewedMention(ChatLine line) {
+		if (mentions.peekFirst() != line) return;
+		mentions.removeFirst();
+		unreadChat = mentions.size();
 	}
 
 	void recordChat(Component message) {
-		if (chatLog.size() == CHAT_LOG) chatLog.removeFirst();
-		chatLog.addLast(new ChatLine(System.currentTimeMillis(), message, new WeakReference<>(listener())));
+		recordChat(message, false, CHAT_LOG);
+	}
+
+	void recordChat(Component message, boolean mention, int max) {
+		ChatLine line = new ChatLine(System.currentTimeMillis(), message, new WeakReference<>(listener()));
+		chatLog.addLast(line);
+		if (mention) mentions.addLast(line);
+		while (chatLog.size() > Math.max(1, max)) {
+			if (chatLog.removeFirst() == mentions.peekFirst()) mentions.removeFirst();
+		}
+		unreadChat = mentions.size();
+		cachedChat = null;
+	}
+
+	long latestChatTime() { return chatLog.getLast().at(); }
+
+	boolean prependChat(ChatLine line, int max) {
+		if (chatLog.size() >= max) return false;
+		chatLog.addFirst(line);
+		cachedChat = null;
+		return chatLog.size() < max;
+	}
+
+	@Nullable ChatLine removeChat(Component text) {
+		var it = chatLog.descendingIterator();
+		while (it.hasNext()) {
+			var line = it.next();
+			if (line.text() != text) continue;
+			it.remove();
+			mentions.removeIf(entry -> entry == line);
+			unreadChat = mentions.size();
+			cachedChat = null;
+			return line;
+		}
+		return null;
+	}
+
+	void clearChat() {
+		chatLog.clear();
+		mentions.clear();
+		unreadChat = 0;
+		cachedChat = null;
+		lastChat = null;
+		lastChatAt = 0;
 	}
 
 	void recordTick(long nanos) {

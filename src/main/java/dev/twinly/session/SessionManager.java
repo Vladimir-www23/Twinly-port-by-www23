@@ -298,6 +298,7 @@ public final class SessionManager {
 		ServerPacks.adopt(s, connection);
 		active = s;
 		SwitchDiagnostics.mark(Kind.WORLD_LOGIN, 1, s.id);
+		SessionChat.join(s);
 		ModCompat.onAdoptForeground(s, listener);
 		SessionAlerts.joined(s);
 	}
@@ -306,6 +307,7 @@ public final class SessionManager {
 		Session s = current;
 		if (s == null) return;
 		SwitchDiagnostics.mark(Kind.WORLD_LOGIN, 0, -s.id);
+		SessionChat.join(s);
 		if (!finishReconfiguration(s)) SessionAlerts.joined(s);
 	}
 
@@ -365,6 +367,7 @@ public final class SessionManager {
 			cancelForegroundLogin(mc);
 		}
 		syncLauncherIdentity(mc);
+		SessionChat.tickRestore();
 		BackgroundWatch.tickPings();
 		ServerPacks.tick();
 		ModCompat.tick();
@@ -478,7 +481,6 @@ public final class SessionManager {
 		session.ctx.screen = null;
 		if (session.ctx.player != null) session.ctx.player.input = IDLE_INPUT;
 		session.wasDead = session.ctx.player != null && session.ctx.player.isDeadOrDying();
-		session.unreadChat = 0;
 	}
 
 	public static void recordForegroundTick(@Nullable Session session, long nanos) {
@@ -538,7 +540,6 @@ public final class SessionManager {
 		LocalPlayer player = target.ctx.player;
 		player.input = new KeyboardInput(mc.options);
 		target.ctx.clearWorld();
-		target.unreadChat = 0;
 		target.account.lastUsedAt = System.currentTimeMillis();
 
 		ModCompat.afterSwitch(target);
@@ -691,6 +692,7 @@ public final class SessionManager {
 	}
 
 	private static void markClosed(Session s, Component reason) {
+		if (s.history != null) s.history.endGuard();
 		JourneyCache.forget(s.id);
 		s.closed = true;
 		s.disconnectReason = reason;
@@ -725,6 +727,8 @@ public final class SessionManager {
 			markClosed(leaving, L10n.c("twinly.disconnect.left"));
 		}
 		if (leaving != null) {
+			// A chat mod may keep the previous vanilla HUD on leave. Never adopt it into the next account.
+			if (mc.gui.hud.chat == leaving.ctx.chat) mc.gui.hud.chat = new ChatComponent(mc);
 			leaving.ctx.clearWorld();
 			leaving.deferred.clear();
 			leaving.pendingScreen = null;
@@ -756,6 +760,7 @@ public final class SessionManager {
 	public static void shutdown() {
 		if (inBackground()) return;
 		closeAll(L10n.c("twinly.disconnect.game_closed"));
+		SessionChat.shutdown();
 	}
 
 	private static void closeAll(Component reason) {

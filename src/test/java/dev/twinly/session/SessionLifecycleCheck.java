@@ -57,7 +57,9 @@ public final class SessionLifecycleCheck {
 			&& context.user == null && context.keys == null && context.serverRenderDistance == 0, "retained context");
 	}
 
-	public static void main(String[] args) throws ReflectiveOperationException {
+	public static void main(String[] args) throws Exception {
+		ChatStorageCheck.run();
+		ChatHistoryCheck.checkMentions(row(3), row(3));
 		Session old = row(1), live = row(2);
 		Connection oldLink = old.connection, liveLink = live.connection;
 		seedQueue(old);
@@ -73,7 +75,13 @@ public final class SessionLifecycleCheck {
 				check(live.connection == liveLink && live.ctx.hitResult != null, "damaged live row");
 			}
 			old.pendingScreen = new Screen(null, null, Component.literal("old backend")) {};
+			SessionPingCheck.exercise();
+			old.latency.sent(100, 200, old.id);
+			old.latency.reply(100, 400);
+			live.latency.sent(101, 200, live.id);
+			live.latency.reply(101, 400);
 			old.beginReconfiguration();
+			check(old.latency.display(500) < 0 && live.latency.display(500) >= 0, "reconfiguration invalidates only its own ping");
 			check(old.reconfiguring && old.deferredChunks() == 0 && old.pendingScreen() == null
 				&& old.ctx.hitResult == null && old.ctx.user == old.user && old.connection == oldLink
 				&& !SessionManager.isRetired(oldLink), "reconfigure retained old state or retired transport");
@@ -93,6 +101,8 @@ public final class SessionLifecycleCheck {
 
 			Method cleanup = SessionManager.class.getDeclaredMethod("cleanup", Session.class);
 			cleanup.setAccessible(true);
+			old.latency.sent(102, 600, old.id);
+			old.latency.reply(102, 800);
 			old.closed = true;
 			SessionLoad.begin(old);
 			try {
@@ -104,6 +114,7 @@ public final class SessionLifecycleCheck {
 			}
 			check(SessionManager.isRetired(oldLink) && SessionManager.byConnection(oldLink) == old, "late callback routing");
 			check(!SessionManager.isRetired(liveLink) && SessionManager.byConnection(liveLink) == live, "live callback routing");
+			check(old.latency.display(900) < 0, "closed connection retained RTT");
 			check(old.connection == null && meterLink.get(old.load) == null && old.listener() == null, "strong transport link");
 			check(old.deferredChunks() == 0 && !old.reconfiguring && !old.searchDirty && old.packStage.isEmpty(), "stale data");
 			check(old.hasChat() && old.chatLog().getFirst().text().getString().equals("kept")

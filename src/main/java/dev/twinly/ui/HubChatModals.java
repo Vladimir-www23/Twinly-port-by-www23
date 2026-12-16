@@ -6,6 +6,8 @@ import com.mojang.brigadier.suggestion.Suggestion;
 import dev.twinly.L10n;
 import dev.twinly.TwinlyClient;
 import dev.twinly.TwinlyConfig;
+import dev.twinly.session.ChatRecipient;
+import dev.twinly.session.SessionChat;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionManager;
 import java.util.ArrayList;
@@ -31,6 +33,10 @@ final class HubChatModals {
 	static final class Chat implements HubModal {
 		private final HubScreen hub;
 		private final Session session;
+		private final ChatRecipient recipient;
+		private List<String> recall;
+		private int recallIndex;
+		private String typed = "";
 		private final TwinlyScreen.TextField input = new TwinlyScreen.TextField(256, HubScreen::chatChar);
 		private final StyledChatLog history;
 		private final PercentControl.Slider chatScale;
@@ -45,16 +51,16 @@ final class HubChatModals {
 		Chat(HubScreen hub, Session session) {
 			this.hub = hub;
 			this.session = session;
+			recipient = new ChatRecipient(session);
 			history = new StyledChatLog(hub);
 			chatScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().chatScalePercent = value);
 			input.onEnter = this::send;
 			input.onTab = this::complete;
-			input.onChange = this::clearCompletions;
+			input.onChange = () -> { clearCompletions(); recall = null; };
 		}
 
 		@Override
 		public void opened() {
-			session.unreadChat = 0;
 			hub.focus(input);
 			hub.scrollToEnd("chat");
 		}
@@ -92,7 +98,7 @@ final class HubChatModals {
 
 		private void complete() {
 			ClientPacketListener listener = session.listener();
-			if (!input.value.startsWith("/") || listener == null || !session.isPlayable()) return;
+			if (!input.value.startsWith("/") || listener == null || recipient.session() == null || SessionChat.sensitive(input.value)) return;
 			if (completionListener == listener) {
 				if (completionPending) return;
 				if (!completions.isEmpty()) {
@@ -124,7 +130,7 @@ final class HubChatModals {
 			} catch (RuntimeException error) {
 				completionPending = false;
 				completionEmpty = true;
-				TwinlyClient.LOGGER.warn("Could not complete a chat command for session {}", session.id, error);
+				TwinlyClient.LOGGER.warn("Could not complete a chat command for session {}", session.id);
 			}
 		}
 
@@ -136,7 +142,8 @@ final class HubChatModals {
 
 		private void send() {
 			if (!hub.isModal(this) || input.value.isBlank()) return;
-			if (session.say(input.value)) {
+			if (recipient.send(input.value, true)) {
+				recall = null;
 				input.value = "";
 				clearCompletions();
 			} else {
@@ -149,6 +156,25 @@ final class HubChatModals {
 			input.value = StringUtil.trimChatMessage(replace ? clean : input.value + clean);
 			clearCompletions();
 			hub.focus(input);
+		}
+
+		boolean key(net.minecraft.client.input.KeyEvent event) {
+			if (hub.focused == input && session.history() != null && (event.key() == InputConstants.KEY_UP || event.key() == InputConstants.KEY_DOWN)) {
+				if (recall == null) {
+					recall = session.history().recent();
+					recallIndex = recall.size();
+					typed = input.value;
+				}
+				recallIndex = Math.clamp(recallIndex + (event.key() == InputConstants.KEY_UP ? -1 : 1), 0, recall.size());
+				input.value = recallIndex == recall.size() ? typed : recall.get(recallIndex);
+				clearCompletions();
+				return true;
+			}
+			if (event.key() == InputConstants.KEY_M && event.hasControlDown() && session.unreadChat > 0) {
+				history.nextMention(session);
+				return true;
+			}
+			return false;
 		}
 
 		boolean click(MouseButtonEvent event) {
@@ -210,6 +236,20 @@ final class HubChatModals {
 				HubScreen.captionRight(g, label, left - 6, y + 18);
 				left -= labelWidth + 6;
 			}
+			if (session.unreadChat > 0) {
+				String count = String.valueOf(session.unreadChat);
+				int labelW = (int) Math.ceil(Gfx.width(count, Gfx.S, 8));
+				left -= 30 + labelW;
+				boolean over = hub.hovered(left, y + 7, labelW + 24, 22);
+				Gfx.circle(g, left + 10, y + 18, 10, over ? Theme.ACCENT_HI : Theme.ACCENT);
+				Gfx.textCenter(g, "@", Gfx.S, 10, left + 10, y + 18, 0xFFFFFFFF);
+				Gfx.textMid(g, count, Gfx.S, 8, left + 23, y + 18, Theme.TEXT);
+				if (over) hub.tooltip(L10n.t("twinly.chat.next_mention"));
+				hub.hit(left, y + 7, labelW + 24, 22, () -> {
+					history.nextMention(session);
+					hub.focus(input);
+				});
+			}
 			String title = L10n.t("twinly.chat.title", session.name());
 			hub.modalHeader(g, x, y, w, Gfx.ellipsize(title, Gfx.S, 10, Math.max(1, left - x - 24)));
 			chatScale.draw(g, right, y + 18, track, TwinlyConfig.get().chatScalePercent);
@@ -217,14 +257,13 @@ final class HubChatModals {
 
 		@Override
 		public void draw(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-			session.unreadChat = 0;
 			header(g, x, y, w);
 			int ix = x + 16, iw = w - 32;
 			int top = y + 36, bottom = y + h - 39;
 			boolean showCompletions = input.value.startsWith("/") && session.isPlayable();
 			int visibleCompletions = showCompletions ? Math.min(Math.min(4, completions.size()), Math.max(0, (bottom - top - 30) / 14)) : 0;
 			if (showCompletions) bottom -= 12 + visibleCompletions * 14;
-			history.draw(g, session.chatLog(), ix, top, iw, bottom - top);
+			history.draw(g, session, ix, top, iw, bottom - top);
 			if (showCompletions) {
 				String hint = L10n.t(completionPending ? "twinly.chat.completion_wait" : completionEmpty ? "twinly.chat.completion_empty" : "twinly.chat.completion_hint");
 				HubScreen.caption(g, hint, ix, bottom + 6);
@@ -240,7 +279,7 @@ final class HubChatModals {
 					});
 				}
 			}
-			boolean online = session.isPlayable() || session.isActive();
+			boolean online = recipient.session() != null;
 			int by = y + h - 30;
 			String sendLabel = L10n.t("twinly.btn.send");
 			int sw = hub.buttonWidth(sendLabel, Icon.SEND);
@@ -305,7 +344,7 @@ final class HubChatModals {
 				if (!skipped.contains(s) && s.say(text)) sent++;
 			}
 			if (sent == 0) return;
-			Notifications.push(Notifications.Kind.OK, L10n.t("twinly.notify.sent"), L10n.accounts(sent) + ": " + text.strip());
+			Notifications.push(Notifications.Kind.OK, L10n.t("twinly.notify.sent"), L10n.accounts(sent) + (SessionChat.sensitive(text) ? "" : ": " + text.strip()));
 			hub.openModal(null);
 		}
 

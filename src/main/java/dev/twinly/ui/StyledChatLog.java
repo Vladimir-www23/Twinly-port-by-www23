@@ -29,6 +29,14 @@ final class StyledChatLog {
 	private ActiveTextCollector.@Nullable Parameters painted;
 	private int first, end;
 	private int screenWidth, screenHeight;
+	private Session.@Nullable ChatLine highlight;
+	private long highlightedUntil;
+	private boolean jump;
+
+	void nextMention(Session session) {
+		highlight = session.nextMention();
+		jump = highlight != null;
+	}
 
 	StyledChatLog(HubScreen hub) {
 		this.hub = hub;
@@ -42,7 +50,8 @@ final class StyledChatLog {
 		return range.pixels(TwinlyConfig.get().chatScalePercent) / hub.ui;
 	}
 
-	void draw(GuiGraphicsExtractor g, List<Session.ChatLine> log, int x, int y, int w, int h) {
+	void draw(GuiGraphicsExtractor g, Session session, int x, int y, int w, int h) {
+		List<Session.ChatLine> log = session.chatLog();
 		painted = null;
 		if (w <= 0 || h <= 0) return;
 		float nextScale = textScale();
@@ -52,8 +61,12 @@ final class StyledChatLog {
 		if (reflow || height != h || nextScale != scale) {
 			boolean pinned = hub.atScrollEnd("chat", rows.size() * LINE_H * scale, height);
 			if (reflow) {
-				rows.clear();
-				for (Session.ChatLine line : log) {
+				// A busy server normally appends one message. Do not rewrap the entire
+				// long history on every incoming line. Rebuild when a line was removed.
+				boolean append = available == wrapWidth && logSize > 0 && log.size() > logSize && log.get(logSize - 1) == last;
+				if (!append) rows.clear();
+				for (int i = append ? logSize : 0; i < log.size(); i++) {
+					Session.ChatLine line = log.get(i);
 					for (var part : hub.mc().font.split(line.text(), available)) rows.add(new Row(line, part));
 				}
 				wrapWidth = available;
@@ -69,6 +82,16 @@ final class StyledChatLog {
 			return;
 		}
 		float pitch = LINE_H * scale;
+		if (jump) {
+			jump = false;
+			for (int i = 0; i < rows.size(); i++) {
+				if (rows.get(i).line() != highlight) continue;
+				hub.scrollTo("chat", i * pitch - Math.max(0, (h - pitch) / 3));
+				highlightedUntil = System.currentTimeMillis() + 1800;
+				break;
+			}
+		}
+		if (System.currentTimeMillis() > highlightedUntil) highlight = null;
 		float off = hub.beginScroll(g, "chat", x, y, w, h, rows.size() * pitch);
 		first = Math.max(0, (int) (off / pitch));
 		end = Math.min(rows.size(), (int) Math.ceil((off + h + 1) / pitch));
@@ -79,7 +102,14 @@ final class StyledChatLog {
 		painted = renderer.defaultParameters();
 		screenWidth = hub.width;
 		screenHeight = hub.height;
-		for (int i = first; i < end; i++) renderer.accept(0, i * LINE_H + 1, rows.get(i).text());
+		for (int i = first; i < end; i++) {
+			Row row = rows.get(i);
+			if (row.line() == highlight) {
+				g.fill(0, i * LINE_H, available, (i + 1) * LINE_H, Theme.ACCENT_SOFT);
+				session.viewedMention(row.line());
+			}
+			renderer.accept(0, i * LINE_H + 1, row.text());
+		}
 		g.pose().popMatrix();
 		hub.endScroll(g, "chat", x, y, w, h, x + w + 6);
 	}

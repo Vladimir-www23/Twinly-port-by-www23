@@ -277,8 +277,12 @@ public abstract class TwinlyScreen extends Screen {
 
 	/** Jumps to the end of a scroll area (clamped on its next frame): chat-style "show newest". */
 	protected void scrollToEnd(String key) {
+		scrollTo(key, Float.MAX_VALUE);
+	}
+
+	protected void scrollTo(String key, float offset) {
 		float[] s = scrolls.computeIfAbsent(key, k -> new float[2]);
-		s[0] = s[1] = Float.MAX_VALUE;
+		s[0] = s[1] = offset;
 	}
 
 	/** True if the area is scrolled to (within a line of) its end. */

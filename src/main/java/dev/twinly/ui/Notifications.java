@@ -104,9 +104,11 @@ public final class Notifications {
 
 	private record Card(Kind kind, String title, List<String> lines) {
 		static Card of(Kind kind, String title, String text) {
-			int max = NotificationLayout.WIDTH - 40;
-			return new Card(kind, Gfx.ellipsize(title, Gfx.S, 8, max),
-				text.isBlank() ? List.of() : Gfx.wrap(text, Gfx.R, 7, max, 2));
+			var align = TwinlyConfig.get().notificationAlignment;
+			boolean full = align == TwinlyConfig.HudAlignment.CENTER || align == TwinlyConfig.HudAlignment.JUSTIFIED;
+			int max = NotificationLayout.WIDTH - (full ? 18 : 40);
+			return new Card(kind, Gfx.ellipsize(title, Gfx.S, 8, NotificationLayout.WIDTH - 40),
+				text.isBlank() ? List.of() : Gfx.wrap(text.replace('\n', ' '), Gfx.R, 7, max, 2));
 		}
 
 		int height() {
@@ -117,40 +119,29 @@ public final class Notifications {
 			int w = NotificationLayout.WIDTH, h = height();
 			Gfx.shadow(g, x, y, w, h, 7, 8, a);
 			Gfx.panel(g, x, y, w, h, 7, ARGB.multiplyAlpha(Theme.PANEL, a), ARGB.multiplyAlpha(0x1CFFFFFF, a));
-			float iy = lines.isEmpty() ? y + h / 2f : y + 15;
-			float ix = align == TwinlyConfig.HudAlignment.RIGHT ? x + w - 16 : x + 16;
-			Gfx.round(g, ix - 8, iy - 8, 16, 16, 4, ARGB.multiplyAlpha(kind.color(), a * 0.16f));
-			Gfx.icon(g, kind.icon, 10, ix, iy, ARGB.multiplyAlpha(kind.color(), a));
-			float tx = align == TwinlyConfig.HudAlignment.RIGHT ? x + 9 : x + 31;
-			float tw = w - 40;
-			label(g, title, Gfx.S, 8, tx, lines.isEmpty() ? y + h / 2f : y + 10.5f, tw,
-				ARGB.multiplyAlpha(Theme.TEXT, a), align, false);
+			boolean right = align == TwinlyConfig.HudAlignment.RIGHT;
+			boolean center = align == TwinlyConfig.HudAlignment.CENTER;
+			boolean justify = align == TwinlyConfig.HudAlignment.JUSTIFIED;
+			// Side cards keep their original two-column layout. The two other modes give
+			// the body its own full-width line: neither glyphs nor word spacing are stretched.
+			float titleY = lines.isEmpty() ? y + h / 2f : y + 10.5f;
+			float iy = center || justify || lines.isEmpty() ? titleY : y + 15;
+			float size = center || justify ? 12 : 16;
+			float ix = center ? x + (w - Gfx.width(title, Gfx.S, 8) - 5) / 2 : right ? x + w - 16 : x + 16;
+			Gfx.round(g, ix - size / 2, iy - size / 2, size, size, 4, ARGB.multiplyAlpha(kind.color(), a * 0.16f));
+			Gfx.icon(g, kind.icon, center || justify ? 8 : 10, ix, iy, ARGB.multiplyAlpha(kind.color(), a));
+			int fg = ARGB.multiplyAlpha(Theme.TEXT, a);
+			if (right || justify) Gfx.textRight(g, title, Gfx.S, 8, x + w - (right ? 31 : 9), titleY, fg);
+			else Gfx.textMid(g, title, Gfx.S, 8, center ? ix + 11 : x + 31, titleY, fg);
 			for (int i = 0; i < lines.size(); i++) {
-				label(g, Gfx.ellipsize(lines.get(i), Gfx.R, 7, tw), Gfx.R, 7, tx, y + 21.5f + i * 9, tw,
-					ARGB.multiplyAlpha(Theme.TEXT_DIM, a), align, i + 1 < lines.size());
+				String line = Gfx.ellipsize(lines.get(i), Gfx.R, 7, w - (center || justify ? 18 : 40));
+				float bodyY = y + 21.5f + i * 9;
+				int dim = ARGB.multiplyAlpha(Theme.TEXT_DIM, a);
+				if (center) Gfx.textCenter(g, line, Gfx.R, 7, x + w / 2f, bodyY, dim);
+				else if (right) Gfx.textRight(g, line, Gfx.R, 7, x + w - 31, bodyY, dim);
+				else Gfx.textMid(g, line, Gfx.R, 7, x + (justify ? 9 : 31), bodyY, dim);
 			}
 			Gfx.round(g, x + 8, y + h - 2.5f, (w - 16) * progress, 1, 0.5f, ARGB.multiplyAlpha(kind.color(), a * 0.5f));
-		}
-
-		private static void label(GuiGraphicsExtractor g, String text, Gfx.Face face, int size, float x, float y,
-				float width, int color, TwinlyConfig.HudAlignment align, boolean wrapped) {
-			if (align == TwinlyConfig.HudAlignment.RIGHT) Gfx.textRight(g, text, face, size, x + width, y, color);
-			else if (align == TwinlyConfig.HudAlignment.CENTER) Gfx.textCenter(g, text, face, size, x + width / 2, y, color);
-			else if (align == TwinlyConfig.HudAlignment.JUSTIFIED && wrapped && text.indexOf(' ') > 0) {
-				// As with a justified paragraph, leave the last line and single words natural.
-				String[] words = text.split(" +");
-				if (words.length < 2) {
-					Gfx.textMid(g, text, face, size, x, y, color);
-					return;
-				}
-				float space = width;
-				for (String word : words) space -= Gfx.width(word, face, size);
-				space /= words.length - 1;
-				for (String word : words) {
-					Gfx.textMid(g, word, face, size, x, y, color);
-					x += Gfx.width(word, face, size) + space;
-				}
-			} else Gfx.textMid(g, text, face, size, x, y, color);
 		}
 	}
 
@@ -162,7 +153,8 @@ public final class Notifications {
 	static NotificationLayout preview(GuiGraphicsExtractor g, int sw, int sh, float progress) {
 		Card card = Card.of(Kind.INFO, L10n.t("twinly.notification.sample"), L10n.t("twinly.notification.body"));
 		TwinlyConfig c = TwinlyConfig.get();
-		NotificationLayout box = NotificationLayout.at(c, sw, sh, card.height());
+		int bottom = NotificationLayout.bottom(c, sw, sh, Gfx.unitsPerGamePixel(sw));
+		NotificationLayout box = NotificationLayout.at(c, sw, bottom, card.height());
 		card.draw(g, box.x(), box.y(), 1, progress, c.notificationAlignment);
 		return box;
 	}
@@ -181,6 +173,7 @@ public final class Notifications {
 			cards[i] = Card.of(n.kind, n.title, n.text);
 			total += cards[i].height() + NotificationLayout.GAP;
 		}
+		screenH = NotificationLayout.bottom(c, screenW, screenH, Gfx.unitsPerGamePixel(screenW));
 		NotificationLayout box = NotificationLayout.at(c, screenW, screenH, cards[0].height());
 		int y = box.firstY(down, total, screenH);
 		for (int i = 0; i < cards.length; i++) {
@@ -190,7 +183,7 @@ public final class Notifications {
 			float alpha = Math.clamp(Math.min(in, (lifetime - age) / 350f), 0f, 1f);
 			int gs = Gfx.scale();
 			float slide = Math.round((1 - in) * 20 * gs) / (float) gs;
-			float x = box.x() + (c.notificationX < 0.5f ? -slide : slide);
+			float x = Math.clamp(box.x() + (c.notificationX < 0.5f ? -slide : slide), 0, Math.max(0, screenW - box.width()));
 			if (i > 0) y += down ? cards[i - 1].height() + NotificationLayout.GAP : -card.height() - NotificationLayout.GAP;
 			card.draw(g, x, y, alpha, 1f - age / lifetime, c.notificationAlignment);
 		}
@@ -208,7 +201,7 @@ public final class Notifications {
 		float out = age > 1400 ? 1 - (age - 1400) / 400f : 1f;
 		float a = Math.max(0, Math.min(in, out));
 		String name = s.name();
-		String sub = Gfx.ellipsize(s.serverAddress(), Gfx.R, 7,
+		String sub = Gfx.ellipsize(SessionLabel.destination(s), Gfx.R, 7,
 			screenW - 68 - Gfx.width(name, Gfx.S, 8));
 		float w = 30 + Gfx.width(name, Gfx.S, 8) + 10 + Gfx.width(sub, Gfx.R, 7) + 12;
 		float h = 22;

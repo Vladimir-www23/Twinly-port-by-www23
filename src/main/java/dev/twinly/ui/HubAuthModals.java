@@ -22,22 +22,15 @@ final class HubAuthModals {
 		private final HubScreen hub;
 		private final TwinlyScreen.TextField nick = new TwinlyScreen.TextField(16,
 			cp -> (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || cp == '_');
-		private final @Nullable HubConnectModal back;
 
-		Offline(HubScreen hub, @Nullable HubConnectModal back) {
+		Offline(HubScreen hub) {
 			this.hub = hub;
-			this.back = back;
 			nick.onEnter = this::create;
 		}
 
 		@Override
 		public void opened() {
 			hub.focus(nick);
-		}
-
-		@Override
-		public @Nullable HubModal back() {
-			return back;
 		}
 
 		@Override
@@ -66,10 +59,9 @@ final class HubAuthModals {
 
 		private void create() {
 			if (!valid()) return;
-			Account a = AccountAuth.createOffline(nick.value);
+			AccountAuth.createOffline(nick.value);
 			Notifications.push(Notifications.Kind.OK, L10n.t("twinly.notify.account_added"), L10n.t("twinly.offline.added_sub", nick.value));
-			if (back != null) back.choose(a);
-			hub.openModal(back);
+			hub.openModal(null);
 		}
 
 		@Override
@@ -83,9 +75,9 @@ final class HubAuthModals {
 			String why = problem();
 			if (why != null) Gfx.textMid(g, why, Gfx.R, 7, ix, y + 84, Theme.DANGER);
 			int by = y + h - 32;
-			String cancel = L10n.t(back != null ? "twinly.btn.back" : "twinly.btn.cancel");
-			hub.button(g, ix, by, hub.buttonWidth(cancel), 20, cancel, TwinlyScreen.Style.GHOST, () -> hub.openModal(back));
-			String add = L10n.t(back != null ? "twinly.btn.add_select" : "twinly.btn.add");
+			String cancel = L10n.t("twinly.btn.cancel");
+			hub.button(g, ix, by, hub.buttonWidth(cancel), 20, cancel, TwinlyScreen.Style.GHOST, () -> hub.openModal(null));
+			String add = L10n.t("twinly.btn.add");
 			hub.button(g, ix + iw - hub.buttonWidth(add), by, hub.buttonWidth(add), 20, add, 0, TwinlyScreen.Style.PRIMARY, valid(), this::create);
 		}
 	}
@@ -93,16 +85,14 @@ final class HubAuthModals {
 	static final class Microsoft implements HubModal {
 		private final HubScreen hub;
 		private final AccountAuth.DeviceLogin login;
-		private final @Nullable HubConnectModal back;
 		private volatile @Nullable MsaDeviceCode code;
 		private volatile @Nullable Account done;
 		private volatile @Nullable String error;
 		private volatile long doneAt;
 		private boolean copied;
 
-		Microsoft(HubScreen hub, @Nullable HubConnectModal back) {
+		Microsoft(HubScreen hub) {
 			this.hub = hub;
-			this.back = back;
 			this.login = AccountAuth.loginMicrosoft(c -> this.code = c);
 			this.login.result.whenComplete((account, err) -> {
 				if (account != null) {
@@ -113,11 +103,6 @@ final class HubAuthModals {
 					this.error = cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
 				}
 			});
-		}
-
-		@Override
-		public @Nullable HubModal back() {
-			return back;
 		}
 
 		@Override
@@ -134,8 +119,7 @@ final class HubAuthModals {
 		public void tick() {
 			Account a = done;
 			if (a != null && System.currentTimeMillis() - doneAt > 1400 && hub.isModal(this)) {
-				if (back != null) back.choose(a);
-				hub.openModal(back);
+				hub.openModal(null);
 			}
 		}
 
@@ -160,8 +144,8 @@ final class HubAuthModals {
 				Gfx.icon(g, Icon.ERROR, 12, cx, y + 62, Theme.DANGER);
 				Gfx.textCenter(g, L10n.t("twinly.ms.failed"), Gfx.S, 8, cx, y + 82, Theme.TEXT);
 				Gfx.textCenter(g, Gfx.ellipsize(error, Gfx.R, 7, w - 40), Gfx.R, 7, cx, y + 96, Theme.TEXT_DIM);
-				String close = L10n.t(back != null ? "twinly.btn.back" : "twinly.btn.close");
-				hub.button(g, Math.round(cx) - 45, y + h - 32, 90, 20, close, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(back));
+				String close = L10n.t("twinly.btn.close");
+				hub.button(g, Math.round(cx) - 45, y + h - 32, 90, 20, close, TwinlyScreen.Style.SECONDARY, () -> hub.openModal(null));
 				return;
 			}
 			if (c == null) {

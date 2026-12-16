@@ -134,11 +134,23 @@ public abstract class MinecraftMixin {
 		else if (!recovery && PackReload.busy()) cir.setReturnValue(PackReload.queueVanilla());
 	}
 
+	@Unique private long twinly$visibilityRetry;
+
 	@Inject(method = "runTick", at = @At("HEAD"))
 	private void twinly$frameStart(boolean advance, CallbackInfo ci) {
 		if (!SwitchDiagnostics.enabled()) return;
 		int foreground = level == null ? 0 : SessionDiagnostics.owner(SessionManager.active());
-		if (!SwitchDiagnostics.frame(foreground)) return;
+		Minecraft mc = (Minecraft) (Object) this;
+		int state = foreground > 0 && player != null ? 1 : 0;
+		if (mc.isWindowActive()) state |= 2;
+		if (mc.mouseHandler.isMouseGrabbed()) state |= 4;
+		if (mc.isPaused()) state |= 8;
+		if (mc.gui.screen() != null) state |= 16;
+		if (mc.gui.overlay() != null) state |= 32;
+		if (mc.getFramerateLimitTracker().isHeavilyThrottled()) state |= 64;
+		if (advance) state |= 128;
+		if (!SwitchDiagnostics.frame(foreground, SwitchDiagnostics.focusedPlay(state))) return;
+		SwitchDiagnostics.mark(Kind.INPUT_STATE, state, foreground);
 		try {
 			SessionDiagnostics.sample();
 			if (level == null) return;
@@ -147,14 +159,30 @@ public abstract class MinecraftMixin {
 				boolean present = level.getChunkSource().hasChunk(center.x(), center.z());
 				SwitchDiagnostics.mark(Kind.CENTER_AVAILABLE, present ? 1 : 0, foreground);
 			}
-			if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium")) {
-				SwitchDiagnostics.mark(Kind.VISIBILITY_UNAVAILABLE);
-			} else {
-				int visible = ((Minecraft) (Object) this).levelExtractor.countRenderedSections();
-				SwitchDiagnostics.mark(Kind.VISIBLE_SECTIONS, visible);
-			}
 		} catch (RuntimeException | LinkageError unsupported) {
-			SwitchDiagnostics.mark(Kind.VISIBILITY_UNAVAILABLE);
+			SwitchDiagnostics.mark(Kind.CLIENT_SAMPLE_UNAVAILABLE, 0, foreground);
+			return;
+		}
+		// Sodium overrides this same public counter. Neither count proves that pixels
+		// from the new world have reached the monitor or that its meshes are complete.
+		long now = System.nanoTime();
+		if (twinly$visibilityRetry != 0 && now < twinly$visibilityRetry) {
+			SwitchDiagnostics.mark(Kind.VISIBILITY_UNAVAILABLE, 1, foreground);
+			return;
+		}
+		try {
+			int visible = mc.levelExtractor.countRenderedSections();
+			boolean sodium = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium");
+			SwitchDiagnostics.mark(sodium ? Kind.SODIUM_VISIBLE : Kind.VISIBLE_SECTIONS, visible, foreground);
+		} catch (RuntimeException | LinkageError unsupported) {
+			twinly$visibilityRetry = now + 1_000_000_000L;
+			SwitchDiagnostics.mark(Kind.VISIBILITY_UNAVAILABLE, 0, foreground);
+		} finally {
+			long elapsed = System.nanoTime() - now;
+			if (elapsed >= 2_000_000L) {
+				twinly$visibilityRetry = now + 1_000_000_000L;
+				SwitchDiagnostics.slowSession(Kind.SLOW_VISIBILITY_SAMPLE, elapsed, foreground);
+			}
 		}
 	}
 

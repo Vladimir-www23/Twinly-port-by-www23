@@ -5,6 +5,9 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"ChatComponentMixin",
+		"ChatListenerMixin",
+		"ChatScreenMixin",
+		"ChatSearchMixin",
 		"ClientCommonPacketListenerImplMixin",
 		"ClientConfigurationPacketListenerImplMixin",
 		"ClientHandshakePacketListenerImplMixin",
@@ -31,6 +34,8 @@
 		"TrueTypeGlyphProviderMixin",
 		"ToastManagerMixin",
 		"WaitingForPlayerChunkMixin",
+		"compat.ChatPatchesLogMixin",
+		"compat.ChatPatchesCounterMixin",
 		"compat.JourneyMapWorldIdMixin",
 		"compat.JourneyMapWaypointMixin",
 		"compat.SimpleShulkerDecorationsMixin",

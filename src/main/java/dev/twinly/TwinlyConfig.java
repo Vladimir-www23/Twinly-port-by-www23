@@ -37,6 +37,11 @@ public final class TwinlyConfig {
 	/** Integer scale from Twinly 1.0.1. Migrated once the window dimensions are known. */
 	private @Nullable Integer hudScale;
 	public boolean keepSessions = true;
+	public boolean showChatAccounts = true;
+	public boolean rememberChatAccount;
+	public boolean separateCommands;
+	/** Without Chat Patches, incoming chat stays in memory unless explicitly enabled. */
+	public boolean saveSessionChat;
 	public boolean hudHints = true;
 	public boolean hudHorizontal;
 	// Preserve the 1.1.0 JSON keys so the new display table inherits these selections verbatim.
@@ -47,6 +52,8 @@ public final class TwinlyConfig {
 	public boolean hudChunkMemory;
 	public boolean hudAllocations;
 	public boolean hudPackets;
+	/** This used to be always on. The Sessions tab has a separate, fixed ping column. */
+	public boolean hudPing = true;
 	private int[] hudPingThresholdsMs = PingThresholds.defaults();
 	public HudAlignment hudAlignment = HudAlignment.JUSTIFIED;
 	public Theme.Palette palette = Theme.Palette.BLUE;

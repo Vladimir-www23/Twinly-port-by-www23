@@ -5,7 +5,16 @@ import java.util.Map;
 
 /** Frame-rate independent smoothing for hover/selection states, keyed by any object. */
 public final class Anim {
-	private final Map<Object, Float> values = new HashMap<>();
+	private final Map<Object, Float> values;
+
+	public Anim() {
+		this(new HashMap<>());
+	}
+
+	Anim(Map<Object, Float> values) {
+		this.values = values;
+	}
+
 	private long last = System.nanoTime();
 	private float dt;
 
