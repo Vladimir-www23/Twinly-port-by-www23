@@ -14,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 /** Stock enum keys stay valid in old configs; user themes have stable IDs independent of labels. */
 public final class MenuPalettes {
 	static final int NAME_LIMIT = 32;
+	// Keep the seven-slot on-disk shape for rollback. The last two used to override the logo.
 	static final int COLORS = 7;
 	private static final List<Entry> STOCK = Arrays.stream(Theme.Palette.values()).map(Entry::stock).toList();
 
@@ -25,7 +26,7 @@ public final class MenuPalettes {
 	record Entry(String id, String name, int[] colors) {
 		static Entry stock(Theme.Palette p) {
 			return new Entry(p.name(), "", new int[]{p.panel, p.control, p.controlHover, p.accent,
-				p.accentHi, p.logoStart, p.logoEnd});
+				p.accentHi, p.accent, p.accentHi});
 		}
 
 		boolean builtin() { return !id.startsWith("user:"); }
@@ -66,6 +67,8 @@ public final class MenuPalettes {
 	static int[] normalize(int[] source) {
 		int[] copy = source.clone();
 		for (int i = 0; i < copy.length; i++) copy[i] = (i == 0 ? 0xF5000000 : 0xFF000000) | (copy[i] & 0xFFFFFF);
+		copy[5] = copy[3];
+		copy[6] = copy[4];
 		return copy;
 	}
 

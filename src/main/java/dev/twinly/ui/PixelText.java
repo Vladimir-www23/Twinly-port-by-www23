@@ -41,7 +41,7 @@ final class PixelText implements Font.Provider, GlyphSource, UnbakedGlyph.Stitch
 			ClientTickEvents.START_CLIENT_TICK.register(mc -> {
 				while (fonts.size() > 24) fonts.pollFirstEntry().getValue().close();
 				fonts.values().removeIf(entry -> {
-					if (entry.original == mc.font.provider.glyphs(entry.key.id)) return false;
+					if (entry.current(mc.font.provider)) return false;
 					entry.close(); // Resource pack reload replaced the underlying font set.
 					return true;
 				});
@@ -71,7 +71,15 @@ final class PixelText implements Font.Provider, GlyphSource, UnbakedGlyph.Stitch
 		// The bundled integer atlases already render one texel per pixel.
 		if (Math.abs(pixels - Math.min(6, Gfx.scale())) < .0001f || pixels * size > 192f) return mc.font;
 		Key key = new Key(Gfx.font(face, size), pixels);
-		return Cache.fonts.computeIfAbsent(key, k -> new PixelText(mc, k, face, size)).font;
+		PixelText entry = Cache.fonts.computeIfAbsent(key, k -> new PixelText(mc, k, face, size));
+		// A pack reload can replace and close the font set between two client ticks.
+		// Use the live font for that frame. Retire the old page at tick start, never
+		// during extraction while other deferred text may still reference its textures.
+		return entry.current(mc.font.provider) ? entry.font : mc.font;
+	}
+
+	private boolean current(Font.Provider provider) {
+		return vanilla == provider && original == provider.glyphs(key.id);
 	}
 
 	private PixelText(Minecraft mc, Key key, Gfx.Face face, int size) {

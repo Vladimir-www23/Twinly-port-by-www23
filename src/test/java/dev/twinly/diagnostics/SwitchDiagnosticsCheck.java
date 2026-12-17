@@ -1,10 +1,15 @@
 package dev.twinly.diagnostics;
 
 import dev.twinly.diagnostics.SwitchDiagnostics.Kind;
+import dev.twinly.diagnostics.SwitchDiagnostics.Phase;
 import dev.twinly.diagnostics.SwitchDiagnostics.Recorder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 
 /** Standalone regression tests. No client, real account, network or game directory needed. */
@@ -37,6 +42,8 @@ public final class SwitchDiagnosticsCheck {
 		automatic();
 		network();
 		stackSignals();
+		phases();
+		clockAndSummary();
 		crowdedTail();
 		export();
 		System.out.println("Switch diagnostics checks passed");
@@ -356,6 +363,126 @@ public final class SwitchDiagnosticsCheck {
 			"file API and theme on same stack");
 	}
 
+	private static void phases() {
+		Recorder r = new Recorder();
+		r.start(0);
+		long t = 3 * SECOND, ms = 1_000_000L;
+		r.phase(Phase.LIMIT, 0, ms); // no first frame yet
+		r.frame(t, 1);
+		r.phase(Phase.GUI, t + ms, t + 2 * ms);
+		r.frame(t += 20 * ms, 1); // does not consume a row or contaminate a later gap
+		r.phase(Phase.SUBMIT, t - 10, t + ms); // crosses a boundary
+		r.phase(Phase.PRESENT, t + 2 * ms, t + ms); // inverted timer
+		r.phase(Phase.EXTRACT, t + 5 * ms, t + 15 * ms);
+		r.phase(Phase.WORLD, t + 16 * ms, t + 416 * ms);
+		r.phase(Phase.WORLD, t + 420 * ms, t + 424 * ms);
+		r.phase(Phase.GUI, t + 424 * ms, t + 425 * ms);
+		r.phase(Phase.PRESENT, t + 427 * ms, t + 429 * ms);
+		r.frame(t += 430 * ms, 1);
+		r.frame(t += 100 * ms, 1); // no rendered phase; must not repeat previous timings
+		var trace = r.snapshots().getFirst();
+		var d = trace.data();
+		check(trace.trigger() == Kind.AUTO_STALL, "long frame captured without a manual trigger");
+		int found = 0;
+		for (int i = 0; i < d.time.length; i++) {
+			if (!d.kind[i].name().startsWith("PHASE_")) continue;
+			found++;
+			check(d.time[i] == trace.start() && d.owner[i] == 1, "phase attached to right interval");
+			long measured = switch (d.kind[i]) {
+				case PHASE_EXTRACT -> 10;
+				case PHASE_WORLD -> 404;
+				case PHASE_GUI -> 1;
+				case PHASE_PRESENT -> 2;
+				default -> throw new AssertionError("stale or absent phase");
+			};
+			check(d.duration[i] == measured * ms && d.value[i] == (d.kind[i] == Kind.PHASE_WORLD ? 2 : 1),
+				"per-frame elapsed and completed calls, not nested total");
+		}
+		check(found == 4, "only valid phases, including fast calls in slow frame");
+		r.phase(Phase.RENDER_TASKS, t, t + 30 * ms);
+		r.stop();
+		r.start(t + SECOND);
+		r.frame(t += 2 * SECOND, 1);
+		r.frame(t + SECOND, 1);
+		check(find(r.snapshots().getLast(), Kind.PHASE_RENDER_TASKS, 1, 1) < 0, "new opt-in cannot inherit timings");
+	}
+
+	private static void clockAndSummary() {
+		long ms = 1_000_000L;
+		long t = -100 * SECOND; // System.nanoTime() may be negative.
+		Instant base = Instant.parse("2026-12-17T11:19:57.123Z");
+		var anchor = new TraceTime(t, base, ZoneOffset.ofHours(4));
+		Recorder r = new Recorder();
+		r.start(t, anchor);
+		t += 3 * SECOND;
+		r.frame(t - 25 * ms, 1);
+		r.frame(t - 5 * ms, 1);
+		int id = r.begin(t, Kind.SWITCH_BEGIN, -2);
+		r.event(t + ms, Kind.SWITCH_CONTEXT, 8 | 16, 1);
+		r.end(id, t + 40 * ms);
+		r.frame(t + 40 * ms, 2);
+		r.frame(t + 220 * ms, 2);
+		r.phase(Phase.WORLD, t + 230 * ms, t + 670 * ms);
+		r.phase(Phase.GUI, t + 670 * ms, t + 690 * ms);
+		r.frame(t + 700 * ms, 2);
+		r.pong(t + 800 * ms, -1, 9, t + 380 * ms, t + 800 * ms, t + 90 * ms, 40 * ms);
+		r.frame(t + 850 * ms, 2);
+		r.frame(t + 1600 * ms, 2, false); // larger menu gap: not the gameplay stall
+		r.stop();
+		// Starting again must not change old rows' times or offsets.
+		r.start(t + 2 * SECOND, new TraceTime(t + 2 * SECOND, base.plusSeconds(5), ZoneOffset.ofHoursMinutes(5, 45)));
+		r.frame(t + 2 * SECOND, 2);
+		r.add(t + 2050 * ms, Kind.SLOW_BACKGROUND_PACKET, 400 * ms, 0, -1); // started before frame
+		r.add(t + 2270 * ms, Kind.SLOW_TICK, 260 * ms, 0);
+		r.phase(Phase.PRESENT, t + 2290 * ms, t + 2290 * ms + 123);
+		r.frame(t + 2300 * ms, 2);
+		r.stop();
+		var report = new SwitchDiagnostics.Report(r.snapshots());
+		check(report.line(3).equals("# [1] 2026-12-17T15:20:00.123+04:00 SWITCH_BEGIN BG2"
+			+ " [from FG1] [different dimension] [different endpoint] -> +40ms SWITCH_END 40ms FG2"
+			+ " -> +700ms FRAME 480ms FG2 [PHASE_WORLD 440ms] -> +800ms PING_RTT 420ms BG1 [partial]"),
+			"one chronology per window: interval end vs duration, longest phase, independent RTT");
+		check(report.line(4).contains("2026-12-17T17:05:02.423+05:45 AUTO_STALL"), "second recording and quarter-hour zone");
+		check(report.line(4).contains("FRAME 300ms FG2 [SLOW_TICK 260ms] [PHASE_PRESENT <1ms]"),
+			"within-frame slow work before auto-trigger, not unrelated timers");
+		boolean pre = false, post = false;
+		for (int i = 0; i < report.lineCount(); i++) {
+			String row = report.line(i);
+			if (row.startsWith("1,-5000000,")) pre = true;
+			if (row.startsWith("1,700000000,FRAME,")) post = true;
+			if (!row.startsWith("1,")) continue;
+			String[] cols = row.split(",");
+			var instant = OffsetDateTime.parse(cols[7]).toInstant();
+			check(instant.equals(base.plusSeconds(3).plusNanos(Long.parseLong(cols[1]))), "absolute event against relative offset");
+		}
+		check(pre && post, "negative prehistory and long frame timestamps");
+		Recorder overlap = new Recorder();
+		overlap.start(0);
+		t = 5 * SECOND;
+		overlap.begin(t, Kind.SWITCH_BEGIN, -1);
+		overlap.begin(t + 10 * ms, Kind.SWITCH_BEGIN, -2);
+		overlap.event(t + 11 * ms, Kind.SWITCH_CONTEXT, 1 | 4, 0);
+		overlap.frame(t + 12 * ms, 2, false);
+		overlap.frame(t + 212 * ms, 2, false);
+		overlap.stop();
+		var two = new SwitchDiagnostics.Report(overlap.snapshots());
+		check(!two.line(3).contains("[from menu]") && two.line(4).contains("[from menu] [to host]")
+			&& two.line(4).contains("FRAME 200ms FG2 [not continuous play]"), "isolated contexts and non-play fallback");
+		var dst = new TraceTime(0, Instant.parse("2026-10-25T00:59:59.900Z"), ZoneId.of("Europe/Berlin"));
+		check(dst.event(0).equals("2026-10-25T02:59:59.900+02:00")
+			&& dst.event(200 * ms).equals("2026-10-25T02:00:00.100+01:00"), "DST fallback disambiguated");
+		check(dst.filename(200 * ms).equals("2026-10-25_02-00-00"), "Windows-safe date and time");
+		// Different anchors, overlapping windows (time moves backwards), and nanosecond boundaries.
+		var cursor = new TraceTime.Cursor();
+		var fractional = new TraceTime(-37, base.plusNanos(456_789), ZoneOffset.ofHoursMinutes(-3, -30));
+		for (TraceTime clock : new TraceTime[] {fractional, anchor, dst, fractional}) {
+			for (long delta : new long[] {-456_790, -456_789, -1, 0, 543_210, 543_211, ms, 200 * ms, 0}) {
+				long time = clock.ticks() + delta;
+				check(cursor.event(clock, time).equals(clock.event(time)), "stream matches uncached preview");
+			}
+		}
+	}
+
 	private static void crowdedTail() {
 		Recorder r = new Recorder();
 		r.start(0);
@@ -385,6 +512,7 @@ public final class SwitchDiagnosticsCheck {
 				r.add(now, Kind.CENTER_AVAILABLE, 0, 1, 1);
 				r.add(now, Kind.GC_SAMPLE, 0, 0);
 			}
+			r.phase(Phase.WORLD, now - 600_000L, now - 200_000L);
 			r.add(now, Kind.GAME_RENDER, 700_000, 0);
 			r.frame(now, 1);
 		}
@@ -428,14 +556,18 @@ public final class SwitchDiagnosticsCheck {
 			check(first.getParent().equals(temp.resolve("logs").resolve("twinly")), "local destination");
 			String csv = Files.readString(first);
 			check(csv.equals(Files.readString(second)), "export uses click-time snapshot");
-			check(csv.contains("trace v2") && csv.contains("switch_id,offset_ns,kind,duration_ns,value,session,role")
+			check(first.getFileName().toString().matches("Twinly-(?:dev|[0-9.+-]+)-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}.*[.]csv"),
+				"file includes mod version and date of last trigger");
+			check(csv.contains("trace v2.2") && csv.contains("switch_id,offset_ns,kind,duration_ns,value,session,role")
 				&& csv.contains("trigger=CONFIGURATION_BEGIN") && csv.contains("origin_ns=0") && csv.contains(",11,3,BACKGROUND"),
 				"v2 keeps original columns first and correlates local ordinals");
 			check(csv.contains("complete=false") && csv.contains(",CHUNK_PRIORITY,0,42") && csv.contains(",FRAME,"), "partial CSV data");
 			check(csv.contains(",SWITCH_BEGIN,") && csv.contains(",SWITCH_END,") && csv.contains(",GAME_RENDER,"), "timing data");
 			for (String row : csv.lines().toList()) {
 				if (row.startsWith("#") || row.startsWith("switch_id,")) continue;
-				check(row.matches("[0-9]+,-?[0-9]+,[A-Z_]+,[0-9]+,-?[0-9]+,[0-9]+,(CLIENT|FOREGROUND|BACKGROUND)"), "only numeric data and enum labels");
+				check(row.matches("[0-9]+,-?[0-9]+,[A-Z_]+,[0-9]+,-?[0-9]+,[0-9]+,(CLIENT|FOREGROUND|BACKGROUND),"
+					+ "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}[+-][0-9]{2}:[0-9]{2}"),
+					"only numeric data, time and enum labels");
 			}
 			check(csv.contains(",SWITCH_CONTEXT,0,12") && !csv.contains(",SLOW_PACKETS,"), "context and disabled timer");
 			check(!csv.contains(temp.toString()) && !csv.contains("Secret.java"), "no local path in export");

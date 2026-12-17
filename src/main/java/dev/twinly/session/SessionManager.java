@@ -407,7 +407,9 @@ public final class SessionManager {
 			c.handleDisconnection();
 			return;
 		}
-		if (mc.gameMode == null || mc.level == null || mc.player == null) {
+		// Keep pending login, packets and disconnects alive but do not tick a paused
+		// player or vehicle, send input, or signal a simulated tick to the server.
+		if (mc.gameMode == null || mc.level == null || mc.player == null || pausedOwner(mc, s)) {
 			c.tick();
 			return;
 		}
@@ -453,10 +455,22 @@ public final class SessionManager {
 		return parkToMenu(mc, session);
 	}
 
+	private static boolean pausedOwner(Minecraft mc, Session session) {
+		return LanWorld.isHost(session) && mc.singleplayerServer instanceof ParkedWorld world && world.twinly$pauseOwner();
+	}
+
+	private static void updateWorldPause(Minecraft mc) {
+		if (mc.singleplayerServer instanceof ParkedWorld world) {
+			Session owner = LanWorld.host();
+			world.twinly$setOwnerParked(owner != null && owner != active);
+		}
+	}
+
 	private static boolean parkToMenu(Minecraft mc, Session session) {
 		captureActive(mc, session);
 		ModCompat.onPark(session);
 		active = null;
+		updateWorldPause(mc);
 		mc.level = null;
 		mc.player = null;
 		mc.gameMode = null;
@@ -531,6 +545,7 @@ public final class SessionManager {
 		active = target;
 		target.ctx.screen = null;
 		target.ctx.apply(mc);
+		updateWorldPause(mc);
 		if (menu != null) menu.removed();
 		long engineStart = SwitchDiagnostics.startTimer();
 		mc.updateLevelInEngines(target.ctx.level);

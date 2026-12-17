@@ -37,7 +37,7 @@ final class HubConnectModal implements HubModal {
 		if (lan != null) {
 			// Locked to the manually opened world, not an editable multiplayer target.
 			ServerData local = lan.server();
-			servers.add(new ServerOption(local.name, local.ip, local));
+			servers.add(new ServerOption(L10n.t("twinly.sessions.solo_world"), "LAN", local));
 			return;
 		}
 		Set<SessionEndpoint> seen = new LinkedHashSet<>();
@@ -124,7 +124,8 @@ final class HubConnectModal implements HubModal {
 			else started++;
 		}
 		if (started > 0) {
-			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.notify.connecting_count", L10n.accounts(started)), target.ip);
+			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.notify.connecting_count", L10n.accounts(started)),
+				lan == null ? target.ip : L10n.t("twinly.sessions.solo_world"));
 			hub.openModal(null);
 			hub.setTab(HubScreen.Tab.SESSIONS);
 		}

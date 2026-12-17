@@ -17,7 +17,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * In-game accounts widget (top-left), Twinly toasts (bottom-right) and the switch banner.
- * The account panel uses its saved scale; notifications follow the Minecraft GUI scale.
+ * The account panel, regular notifications and account switch notice each use a separate scale.
  */
 public final class Hud {
 	// Animated rows must not hold on to disconnected worlds after the user clears the list.
@@ -53,11 +53,13 @@ public final class Hud {
 		else if (mc.level == null || mc.player == null || SessionManager.active() == null || SessionManager.active().closed) lastRenderState = 5;
 		else {
 			lastRenderState = 7;
-			float hs = Gfx.hudScale(false);
+			// One measurement feeds scale, hit box and drawing, even when the font atlas changes.
+			HudLayout layout = currentLayout(false);
+			float hs = Gfx.hudScale(layout);
 			int previous = Gfx.beginWidget(g, hs);
 			try {
-				int[] b = bounds(Gfx.uiWidth(hs), Gfx.uiHeight(hs), false);
-				renderWidget(g, b[0], b[1], false);
+				int[] b = bounds(Gfx.uiWidth(hs), Gfx.uiHeight(hs), layout);
+				renderWidget(g, b[0], b[1], false, layout);
 			} finally {
 				Gfx.endWidget(g, previous);
 			}
@@ -68,10 +70,10 @@ public final class Hud {
 		try {
 			int width = Gfx.uiWidth(scale);
 			if (!hidden && !debugOpen && !overScreen) Notifications.render(g, width, Gfx.uiHeight(scale));
-			Notifications.renderBanner(g, width);
 		} finally {
 			Gfx.end(g);
 		}
+		Notifications.renderBanner(g);
 	}
 
 	private static final int MARGIN = 6;
@@ -79,7 +81,42 @@ public final class Hud {
 	static HudLayout currentLayout(boolean preview) {
 		int live = preview ? 2 : SessionManager.liveCount();
 		boolean destinations = !preview && live > 1 && SessionLabel.hasDuplicates(SessionManager.sessions());
-		return HudLayout.of(TwinlyConfig.get(), live, preview, destinations);
+		TwinlyConfig c = TwinlyConfig.get();
+		var fit = c.hudAlignment.fitsContent() ? measure(c, live, preview, destinations) : null;
+		return HudLayout.of(c, live, preview, destinations, fit);
+	}
+
+	private static String sampleName(int index) {
+		return index == 0 ? "twink1" : "twink2";
+	}
+
+	private static HudLayout.Fit measure(TwinlyConfig c, int live, boolean preview, boolean destinations) {
+		float name = 0, subtitle = 0;
+		boolean connecting = false;
+		if (preview) {
+			name = Math.max(Gfx.width(sampleName(0), Gfx.S, 7), Gfx.width(sampleName(1), Gfx.S, 7));
+		} else {
+			var sessions = SessionManager.sessions();
+			int shown = 0;
+			for (Session session : sessions) {
+				if (session.closed) continue;
+				// Reserve semibold even for parked sessions so a switch cannot nudge the panel.
+				name = Math.max(name, Gfx.width(session.name(), Gfx.S, 7));
+				if (destinations && SessionLabel.duplicate(session, sessions))
+					subtitle = Math.max(subtitle, Gfx.width(SessionLabel.destination(session), Gfx.S, 7));
+				connecting |= session.status() != Session.Status.ONLINE;
+				if (++shown == MAX_ROWS) break;
+			}
+		}
+		// Four digits cover normal ping fluctuations, without allocating a full extra column.
+		float status = c.hudPing ? Math.min(38, Gfx.width(Gfx.pingLabel(8888), Gfx.R, 7) + 1)
+			+ Gfx.SIGNAL_WIDTH + 3 : connecting ? 11 : 0;
+		float minPanel = Gfx.width(L10n.t("twinly.hud.title"), Gfx.S, 7) + 50;
+		if (HudLayout.hints(c, live))
+			minPanel = Math.max(minPanel, Gfx.width(L10n.t("twinly.hud.hint", modifierLabel()), Gfx.R, 7) + 16);
+		if (live > MAX_ROWS)
+			minPanel = Math.max(minPanel, Gfx.width(L10n.t("twinly.hud.more", live - MAX_ROWS), Gfx.R, 7) + 16);
+		return new HudLayout.Fit(name + 1, subtitle + 1, status, (int) Math.ceil(minPanel));
 	}
 
 	public static int[] size(boolean preview) {
@@ -89,12 +126,15 @@ public final class Hud {
 
 	/** Widget rectangle {x, y, w, h} in HUD units for the saved position. */
 	public static int[] bounds(int sw, int sh, boolean preview) {
-		int[] sz = size(preview);
+		return bounds(sw, sh, currentLayout(preview));
+	}
+
+	static int[] bounds(int sw, int sh, HudLayout layout) {
 		TwinlyConfig c = TwinlyConfig.get();
-		int x = MARGIN + Math.round(c.hudX * Math.max(0, sw - sz[0] - MARGIN * 2));
-		int bottom = OverlaySpace.bottom(sw, sh, x, sz[0], Gfx.unitsPerGamePixel(sw));
-		int y = MARGIN + Math.round(c.hudY * Math.max(0, bottom - sz[1] - MARGIN * 2));
-		return new int[] {x, y, sz[0], sz[1]};
+		int x = MARGIN + Math.round(c.hudX * Math.max(0, sw - layout.width() - MARGIN * 2));
+		int bottom = OverlaySpace.bottom(sw, sh, x, layout.width(), Gfx.unitsPerGamePixel(sw));
+		int y = MARGIN + Math.round(c.hudY * Math.max(0, bottom - layout.height() - MARGIN * 2));
+		return new int[] {x, y, layout.width(), layout.height()};
 	}
 
 	/** Saves a position (top-left in HUD units) as fractions of the free space. */
@@ -132,7 +172,10 @@ public final class Hud {
 
 	/** The editor always shows exactly two examples, independently of the active accounts. */
 	public static void renderWidget(GuiGraphicsExtractor g, int x, int y, boolean preview) {
-		HudLayout layout = currentLayout(preview);
+		renderWidget(g, x, y, preview, currentLayout(preview));
+	}
+
+	static void renderWidget(GuiGraphicsExtractor g, int x, int y, boolean preview, HudLayout layout) {
 		int width = layout.width();
 		Gfx.panel(g, x, y, width, layout.height(), 5, Theme.PANEL, Theme.PANEL_BORDER);
 		float hy = y + 9.5f;
@@ -168,16 +211,16 @@ public final class Hud {
 			Gfx.panel(g, left, top, w, h, 4, ARGB.srgbLerp(t, Theme.CONTROL, card), ARGB.multiplyAlpha(Theme.ACCENT_HI, t));
 		} else if (t > 0.01f) {
 			Gfx.rect(g, left + 1, top, w - 2, h, ARGB.multiplyAlpha(Theme.ACCENT_SOFT, t * 1.3f));
-			Gfx.rect(g, layout.alignment() == HudAlignment.RIGHT ? left + w - 2.5f : left + 1, top + 2, 1.5f, h - 4, ARGB.multiplyAlpha(Theme.ACCENT_HI, t));
+			Gfx.rect(g, layout.alignment().mirrored() ? left + w - 2.5f : left + 1, top + 2, 1.5f, h - 4, ARGB.multiplyAlpha(Theme.ACCENT_HI, t));
 		}
 
-		String nick = session == null ? (index == 0 ? "twink1" : "twink2") : session.name();
+		String nick = session == null ? sampleName(index) : session.name();
 		boolean online = session == null || session.status() == Session.Status.ONLINE;
 		boolean showPing = TwinlyConfig.get().hudPing;
 		boolean mark = session != null && session.unreadChat > 0;
 		int text = active ? Theme.TEXT : Theme.TEXT_DIM;
 		Gfx.Face face = active ? Gfx.S : Gfx.R;
-		boolean right = layout.alignment() == HudAlignment.RIGHT;
+		boolean right = layout.alignment().mirrored();
 		boolean centered = layout.alignment() == HudAlignment.CENTER;
 		boolean stacked = layout.stacked();
 		HudMetrics.Lines metrics = HudMetrics.lines(session, index);
@@ -192,9 +235,13 @@ public final class Hud {
 		String pingText = online && showPing ? Gfx.ellipsize(Gfx.pingLabel(ping), Gfx.R, 7, 38) : "";
 		float pingWidth = !online ? 11 : !showPing ? 0 : Gfx.width(pingText, Gfx.R, 7) + Gfx.SIGNAL_WIDTH + 3;
 		String extras = metrics.primary();
-		if (!extras.isEmpty()) extras = Gfx.ellipsize(extras, Gfx.R, 7, w - (stacked ? 20 : 78) - pingWidth);
+		if (!extras.isEmpty()) {
+			float capacity = w - (stacked ? 20 : 78) - pingWidth;
+			if (layout.alignment().fitsContent()) capacity = Math.max(capacity, HudMetrics.width(TwinlyConfig.get(), false));
+			extras = Gfx.ellipsize(extras, Gfx.R, 7, capacity);
+		}
 		float extraWidth = extras.isEmpty() ? 0 : Gfx.width(extras, Gfx.R, 7);
-		float maxName = HudRow.nameLimit(w, stacked, mark, HudRow.infoWidth(pingWidth, extraWidth));
+		float maxName = HudRow.nameLimit(layout.alignment(), w, stacked, mark, HudRow.infoWidth(pingWidth, extraWidth));
 		String name = Gfx.ellipsize(nick, face, 7, maxName);
 		float nameWidth = Gfx.width(name, face, 7);
 		HudRow at = HudRow.of(layout.alignment(), w, stacked, nameWidth, mark, pingWidth, extraWidth);
@@ -212,8 +259,8 @@ public final class Hud {
 			String extraRow = Gfx.ellipsize(metrics.secondary(), Gfx.R, 7, w - 14);
 			float extraY = top + h - 7;
 			if (centered) Gfx.textCenter(g, extraRow, Gfx.R, 7, left + w / 2f, extraY, Theme.TEXT_DIM);
-			else if (right) Gfx.textRight(g, extraRow, Gfx.R, 7, left + w - 7, extraY, Theme.TEXT_DIM);
-			else if (layout.alignment() == HudAlignment.LEFT) Gfx.textMid(g, extraRow, Gfx.R, 7, left + 7, extraY, Theme.TEXT_DIM);
+			else if (layout.alignment() == HudAlignment.LEFT || layout.alignment() == HudAlignment.JUSTIFIED_LEFT)
+				Gfx.textMid(g, extraRow, Gfx.R, 7, left + 7, extraY, Theme.TEXT_DIM);
 			else Gfx.textRight(g, extraRow, Gfx.R, 7, left + w - 7, extraY, Theme.TEXT_DIM);
 		}
 
@@ -221,10 +268,12 @@ public final class Hud {
 		if (destination) {
 			String server = SessionLabel.fit(SessionLabel.destination(session), w - 35);
 			float subY = nameY + HudRow.SUBTITLE;
-			if (centered) Gfx.textCenter(g, server, Gfx.S, 7, left + w / 2f, subY, SessionLabel.COLOR);
-			else if (right || (layout.alignment() == HudAlignment.JUSTIFIED && pingWidth + extraWidth == 0))
-				Gfx.textRight(g, server, Gfx.S, 7, left + at.name() + nameWidth, subY, SessionLabel.COLOR);
-			else Gfx.textMid(g, server, Gfx.S, 7, left + at.name(), subY, SessionLabel.COLOR);
+			// Without a data column a justified nickname moves to the opposite edge.
+			boolean nameAtEnd = layout.alignment().justified() && pingWidth + extraWidth == 0;
+			if (centered) Gfx.textCenter(g, server, Gfx.S, 7, left + w / 2f, subY, SessionLabel.color());
+			else if (right != nameAtEnd)
+				Gfx.textRight(g, server, Gfx.S, 7, left + at.name() + nameWidth, subY, SessionLabel.color());
+			else Gfx.textMid(g, server, Gfx.S, 7, left + at.name(), subY, SessionLabel.color());
 		}
 		float fx = left + at.face();
 		Gfx.textCenter(g, String.valueOf(index + 1), Gfx.S, 7, left + at.number(), nameY, active ? Theme.ACCENT_HI : Theme.TEXT_DIM);
@@ -236,7 +285,7 @@ public final class Hud {
 			if (mark) Gfx.circle(g, left + at.mark(), nameY, 2, Theme.ACCENT_HI);
 			// Pending screens are independent of unread mentions; they never add a dot.
 			if (!active && session.pendingScreen() != null)
-				Gfx.icon(g, Icon.WARNING, 7, fx + (right ? 1 : 7), nameY + 3, Theme.WARN);
+				Gfx.icon(g, Icon.WARNING, 8, fx + (right ? 1 : 7), nameY + 3, Theme.WARN);
 		}
 	}
 

@@ -10,12 +10,12 @@ public final class SessionAlerts {
 	private SessionAlerts() {}
 
 	public static void joined(Session s) {
-		Notifications.event(Notifications.Event.JOIN, L10n.t("twinly.alert.joined", s.name()), s.serverAddress(), "join");
+		Notifications.event(Notifications.Event.JOIN, L10n.t("twinly.alert.joined", s.name()), SessionLabel.destination(s), "join");
 	}
 
 	public static void reconfigured(Session s) {
 		if (TwinlyConfig.get().notifications && TwinlyConfig.get().notifySubserver) {
-			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.alert.server_reconfigured", s.name()), s.serverAddress());
+			Notifications.push(Notifications.Kind.INFO, L10n.t("twinly.alert.server_reconfigured", s.name()), SessionLabel.destination(s));
 		}
 	}
 

@@ -12,7 +12,23 @@ import org.jspecify.annotations.Nullable;
 /** Drag the accounts widget where it should be. Esc or Done saves. */
 public final class HudEditScreen extends TwinlyScreen {
 	private static final int CONTROL_W = 228;
-	private static final int CONTROL_H = 122;
+	private static int controlHeight() {
+		return TwinlyConfig.get().hudAlignment.justified() ? 142 : 122;
+	}
+
+	static String[] alignments() {
+		return new String[] {L10n.t("twinly.settings.hud_left"), L10n.t("twinly.settings.hud_right"),
+			L10n.t("twinly.settings.hud_center"), L10n.t("twinly.settings.hud_justified")};
+	}
+
+	static String[] edges() {
+		return new String[] {L10n.t("twinly.settings.hud_from_right"), L10n.t("twinly.settings.hud_from_left")};
+	}
+
+	static void textEdge(int index) {
+		TwinlyConfig.get().hudAlignment = index == 0 ? TwinlyConfig.HudAlignment.JUSTIFIED : TwinlyConfig.HudAlignment.JUSTIFIED_LEFT;
+	}
+
 	private final PercentControl.Slider panelScale =
 			new PercentControl.Slider(this, value -> TwinlyConfig.get().setHudScalePercent(value));
 	private boolean dragging;
@@ -30,17 +46,18 @@ public final class HudEditScreen extends TwinlyScreen {
 
 	@Override
 	protected void draw(GuiGraphicsExtractor g, float delta) {
-		float scale = Gfx.hudScale();
+		HudLayout layout = Hud.currentLayout(true);
+		float scale = Gfx.hudScale(layout);
 		int width = Gfx.uiWidth(scale), height = Gfx.uiHeight(scale);
 		float x = (float) Gfx.mouseX(scale), y = (float) Gfx.mouseY(scale);
 		if (dragging) Hud.place(width, height, x - grabX, y - grabY, true);
-		int[] b = Hud.bounds(width, height, true);
+		int[] b = Hud.bounds(width, height, layout);
 		boolean hover = dragging || inside(b, x, y);
 		float t = anim.to("hud", hover);
 		int previous = Gfx.beginWidget(g, scale);
 		try {
 			Gfx.round(g, b[0] - 3, b[1] - 3, b[2] + 6, b[3] + 6, 7, frame(t));
-			Hud.renderWidget(g, b[0], b[1], true);
+			Hud.renderWidget(g, b[0], b[1], true, layout);
 		} finally {
 			Gfx.endWidget(g, previous);
 		}
@@ -49,7 +66,7 @@ public final class HudEditScreen extends TwinlyScreen {
 		int cx = controls[0], cy = controls[1];
 		Gfx.panel(g, cx, cy, CONTROL_W, controls[3], 6, Theme.PANEL, Theme.PANEL_BORDER);
 		TwinlyConfig config = TwinlyConfig.get();
-		if (controls[3] < CONTROL_H) {
+		if (controls[3] < controlHeight()) {
 			// At maximum scale the HUD can fill almost the entire window. Keep the
 			// controls on its outer edge, away from the example names and pings.
 			panelScale.draw(g, cx + 153, cy + 13, 72, Gfx.hudScalePercent());
@@ -63,13 +80,16 @@ public final class HudEditScreen extends TwinlyScreen {
 		panelScale.draw(g, cx + CONTROL_W - 9, cy + 41, 84, Gfx.hudScalePercent());
 
 		// Change alignment while looking at the preview, without leaving this screen.
-		String[] alignment = {L10n.t("twinly.settings.hud_left"), L10n.t("twinly.settings.hud_right"),
-			L10n.t("twinly.settings.hud_center"), L10n.t("twinly.settings.hud_justified")};
-		centeredPicker(g, cx, cy + 52, alignment, config.hudAlignment.ordinal(),
+		centeredPicker(g, cx, cy + 52, alignments(), config.hudAlignment.pickerIndex(),
 			i -> config.hudAlignment = TwinlyConfig.HudAlignment.values()[i]);
+		int extra = 0;
+		if (config.hudAlignment.justified()) {
+			centeredPicker(g, cx, cy + 72, edges(), config.hudAlignment.mirrored() ? 1 : 0, HudEditScreen::textEdge);
+			extra = 20;
+		}
 		String[] orientation = {L10n.t("twinly.settings.hud_vertical"), L10n.t("twinly.settings.hud_horizontal")};
-		centeredPicker(g, cx, cy + 72, orientation, config.hudHorizontal ? 1 : 0, i -> config.hudHorizontal = i == 1);
-		int by = cy + 96;
+		centeredPicker(g, cx, cy + 72 + extra, orientation, config.hudHorizontal ? 1 : 0, i -> config.hudHorizontal = i == 1);
+		int by = cy + 96 + extra;
 		button(g, cx + 9, by, 66, 18, L10n.t("twinly.hud_edit.top_left"), Style.SECONDARY, () -> anchor(0));
 		button(g, cx + 81, by, 66, 18, L10n.t("twinly.hud_edit.top_right"), Style.SECONDARY, () -> anchor(1));
 		button(g, cx + 153, by, 66, 18, L10n.t("twinly.btn.done"), Style.PRIMARY, this::onClose);
@@ -88,10 +108,10 @@ public final class HudEditScreen extends TwinlyScreen {
 	/** Both drawing and hit-testing must compare the two rectangles in the same units. */
 	static int[] controlBounds(int sw, int sh, int[] widget, float ratio) {
 		int x = (sw - CONTROL_W) / 2;
-		int y = (sh - CONTROL_H) / 2;
+		int h = controlHeight();
+		int y = (sh - h) / 2;
 		int left = Math.round(widget[0] * ratio), top = Math.round(widget[1] * ratio);
 		int right = Math.round((widget[0] + widget[2]) * ratio), bottom = Math.round((widget[1] + widget[3]) * ratio);
-		int h = CONTROL_H;
 		if (x < right + 4 && x + CONTROL_W > left - 4 && y < bottom + 4 && y + h > top - 4) {
 			if (sh - bottom >= h + 8) y = sh - h - 4;
 			else if (top >= h + 8) y = 4;
@@ -123,9 +143,10 @@ public final class HudEditScreen extends TwinlyScreen {
 		if (dragging || dragging(panelScale)) return true;
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			updateUnits();
-			float scale = Gfx.hudScale();
+			HudLayout layout = Hud.currentLayout(true);
+			float scale = Gfx.hudScale(layout);
 			double mx = Gfx.mouseX(scale), my = Gfx.mouseY(scale);
-			int[] b = Hud.bounds(Gfx.uiWidth(scale), Gfx.uiHeight(scale), true);
+			int[] b = Hud.bounds(Gfx.uiWidth(scale), Gfx.uiHeight(scale), layout);
 			if (inside(controlBounds(b, scale), Gfx.mouseX(ui), Gfx.mouseY(ui))) return super.mouseClicked(event, doubleClick);
 			if (inside(b, mx, my)) {
 				focus(null);

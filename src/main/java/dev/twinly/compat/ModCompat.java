@@ -79,6 +79,7 @@ public final class ModCompat {
 	/** Registers the built-in modules and the ones other mods ship. Called once at startup. */
 	public static void init() {
 		register(VoiceCompat.MODULE);
+		if (FabricLoader.getInstance().isModLoaded("journeymap")) register(JourneyMapCompat.MODULE);
 		register(XaeroCompat.MODULE);
 		for (EntrypointContainer<CompatModule> e : FabricLoader.getInstance().getEntrypointContainers("twinly:compat", CompatModule.class)) {
 			try {

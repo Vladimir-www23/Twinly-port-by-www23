@@ -84,7 +84,12 @@ final class HubAccountsTab {
 		if (child) {
 			Gfx.rect(g, fx + 6, y, 1, HubScreen.ROW, Theme.PANEL_BORDER);
 			Gfx.rect(g, fx + 7, mid, 7, 1, Theme.PANEL_BORDER);
-			Gfx.icon(g, Icon.SERVER, 8, fx + 23, mid, Theme.TEXT_DIM);
+		}
+		if (session != null) {
+			Faces.draw(g, Faces.skin(session), child ? fx + 16 : fx, fy, fs);
+		} else if (row.kind() == Kind.HEADER) {
+			// No single skin represents all the connections in this group.
+			Gfx.icon(g, Icon.ACCOUNT, 10, fx + 7, mid, Theme.TEXT_DIM);
 		} else {
 			Faces.draw(g, Faces.skin(a.uuid, a.name), fx, fy, fs);
 		}
@@ -142,7 +147,7 @@ final class HubAccountsTab {
 				serverX += Gfx.width(name, Gfx.S, 8) + 5;
 			}
 			String address = SessionLabel.fit(SessionLabel.destination(session), tx + nameMax - serverX);
-			Gfx.textMid(g, address, Gfx.S, 7, serverX, mid, child ? Theme.TEXT : SessionLabel.COLOR);
+			Gfx.textMid(g, address, Gfx.S, 7, serverX, mid, SessionLabel.color());
 		}
 		if (!child && wide && typeX < right - 20) {
 			Gfx.circle(g, typeX + 2, mid, 2, a.isOffline() ? Theme.WARN : Theme.INFO);

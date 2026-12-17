@@ -17,8 +17,7 @@ final class HubDiagnosticsTab {
 	private static final PcSnapshot.Field[] FIELDS = PcSnapshot.Field.values();
 
 	private final HubScreen hub;
-	private final int[] contentHeight = {280, 440};
-	private int page;
+	private int contentHeight = 280;
 	private boolean exporting, failed;
 	private PcConsent.Saved saved;
 
@@ -29,14 +28,10 @@ final class HubDiagnosticsTab {
 	void draw(GuiGraphicsExtractor g, int x, int top, int w, int h, int right, int header) {
 		hub.action(g, right, header, t("issues"), Icon.LINK, TwinlyScreen.Style.SECONDARY,
 			() -> hub.openModal(new Issues()));
-		hub.segmented(g, x, top, 20, new String[]{t("events"), t("pc")}, page, p -> page = p);
-		top += 27;
-		h -= 27;
-		String key = page == 0 ? "diagnostics" : "diagnostics-pc";
-		float offset = hub.beginScroll(g, key, x - 4, top, w + 8, h, contentHeight[page]);
+		String key = "diagnostics";
+		float offset = hub.beginScroll(g, key, x - 4, top, w + 8, h, contentHeight);
 		int y = Math.round(top - offset);
-		int end = page == 0 ? events(g, x, y, w) : computer(g, x, y, w);
-		contentHeight[page] = end - y + 5;
+		contentHeight = events(g, x, y, w) - y + 5;
 		hub.endScroll(g, key, x - 4, top, w + 8, h, x + w + 6);
 	}
 
@@ -45,25 +40,28 @@ final class HubDiagnosticsTab {
 		int n = SwitchDiagnostics.captureCount();
 		int pending = SwitchDiagnostics.pendingCount();
 		SwitchDiagnostics.Reading reading = SwitchDiagnostics.latest();
-		y += toggle(g, x, y, w, "switchTrace", t("record"), on, () -> SwitchDiagnostics.setEnabled(!on));
-		String manual = t("manual"), export = t(exporting ? "saving" : "export"), clear = t("clear");
-		int manualW = hub.buttonWidth(manual), saveW = hub.buttonWidth(export), clearW = hub.buttonWidth(clear, Icon.TRASH);
-		hub.button(g, x, y, manualW, 20, manual, 0, TwinlyScreen.Style.SECONDARY, on,
-			() -> SwitchDiagnostics.trigger(SwitchDiagnostics.Kind.MANUAL, 0));
-		int bx = x + manualW + 6;
-		if (bx + saveW + 6 + clearW > x + w) {
-			bx = x;
-			y += 25;
+		y += toggle(g, x, y, w, "switchTrace", t("record"), on, () -> SwitchDiagnostics.setEnabled(!on), null);
+		var status = PC.status();
+		boolean withPc = status != PcConsent.Status.OFF;
+		y += toggle(g, x, y, w, "pcReport", t("pc.enable"), withPc, () -> {
+			if (withPc) PC.revoke();
+			else PC.enable(() -> PcSnapshot.game(hub.mc()));
+		}, () -> hub.openModal(new Details()));
+		if (status == PcConsent.Status.READING || status == PcConsent.Status.FAILED) {
+			y += 5;
+			boolean failedRead = status == PcConsent.Status.FAILED;
+			y += paragraph(g, t(failedRead ? "pc.failed" : "pc.reading"), x, y, w, failedRead ? Theme.WARN : Theme.TEXT_DIM);
 		}
-		hub.button(g, bx, y, saveW, 20, export, 0, TwinlyScreen.Style.PRIMARY, !exporting && n > 0, this::preview);
-		hub.button(g, bx + saveW + 6, y, clearW, 20, clear, Icon.TRASH, TwinlyScreen.Style.SECONDARY,
+		String export = t(exporting ? "saving" : "export"), clear = t("clear");
+		int saveW = hub.buttonWidth(export), clearW = hub.buttonWidth(clear, Icon.TRASH);
+		hub.button(g, x, y, saveW, 20, export, 0, TwinlyScreen.Style.PRIMARY,
+			!exporting && n > 0 && status != PcConsent.Status.READING, this::preview);
+		hub.button(g, x + saveW + 6, y, clearW, 20, clear, Icon.TRASH, TwinlyScreen.Style.SECONDARY,
 			!exporting && n > 0, this::clear);
 		y += 32;
 		if (failed) y += paragraph(g, t("error"), x, y, w, Theme.WARN);
 		if (saved != null) {
-			y += paragraph(g, t("saved", saved.csv().getFileName().toString()), x, y, w, Theme.OK);
-			if (saved.pc() != null) y += paragraph(g, t("saved", saved.pc().getFileName().toString()), x, y, w, Theme.OK);
-			if (saved.pcFailed()) y += paragraph(g, t("pc.save_failure"), x, y, w, Theme.WARN);
+			y += paragraph(g, t(saved.includedPc() ? "saved_pc" : "saved", saved.csv().getFileName().toString()), x, y, w, Theme.OK);
 		}
 		Gfx.textMid(g, t("last"), Gfx.S, 8, x, y, Theme.TEXT);
 		y += 15;
@@ -86,15 +84,29 @@ final class HubDiagnosticsTab {
 		return y;
 	}
 
+	/** View the field list without opting in. No hardware query on open. */
+	private final class Details implements HubModal {
+		private static final String KEY = "diagnostics-pc";
+		private int content = 440;
+
+		@Override public int width() { return 420; }
+		@Override public int height() { return 348; }
+		@Override public boolean fitHeight() { return true; }
+		@Override public void opened() { hub.resetScroll(KEY); }
+
+		@Override
+		public void draw(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+			hub.modalHeader(g, x, y, w, t("pc"));
+			int top = y + 33, height = h - 45, inner = w - 24;
+			float offset = hub.beginScroll(g, KEY, x + 12, top, inner, height, content);
+			int cy = Math.round(top + 6 - offset);
+			content = computer(g, x + 16, cy, inner - 14) - cy + 8;
+			hub.endScroll(g, KEY, x + 12, top, inner, height);
+		}
+	}
+
 	private int computer(GuiGraphicsExtractor g, int x, int y, int w) {
 		var status = PC.status();
-		boolean on = status != PcConsent.Status.OFF;
-		y += toggle(g, x, y, w, "pcReport", t("pc.enable"), on, () -> {
-			if (on) PC.revoke();
-			else PC.enable(() -> PcSnapshot.game(hub.mc()));
-		});
-		y += 4;
-		if (saved != null && saved.pcFailed()) y += paragraph(g, t("pc.save_failure"), x, y, w, Theme.WARN);
 		y += paragraph(g, t("pc.local"), x, y, w, Theme.TEXT_DIM);
 		y += paragraph(g, t("pc.scope"), x, y, w, Theme.TEXT_DIM);
 		y += paragraph(g, t("pc." + status.name().toLowerCase(Locale.ROOT)), x, y, w,
@@ -131,14 +143,24 @@ final class HubDiagnosticsTab {
 		return y;
 	}
 
-	private int toggle(GuiGraphicsExtractor g, int x, int y, int w, String key, String label, boolean on, Runnable click) {
-		var lines = Gfx.wrap(label, Gfx.S, 8, w - 54, 3);
+	private int toggle(GuiGraphicsExtractor g, int x, int y, int w, String key, String label, boolean on,
+	                   Runnable click, Runnable details) {
+		String more = t("pc.details");
+		int bw = details == null ? 0 : hub.buttonWidth(more);
+		var lines = Gfx.wrap(label, Gfx.S, 8, w - 54 - (details == null ? 0 : bw + 8), 3);
 		int h = 26 + (lines.size() - 1) * 11;
 		Gfx.round(g, x, y, w, h, 5, on ? Theme.ACCENT_SOFT : Theme.CONTROL);
 		Gfx.circle(g, x + 11, y + h / 2f, 2.5f, on ? Theme.OK : Theme.TEXT_DIM);
 		for (int i = 0; i < lines.size(); i++) Gfx.textMid(g, lines.get(i), Gfx.S, 8, x + 19, y + 13 + i * 11, Theme.TEXT);
 		hub.toggleSwitch(g, key, x + w - 30, y + h / 2f, on);
-		hub.hit(x, y, w, h, click);
+		if (details == null) {
+			hub.hit(x, y, w, h, click);
+		} else {
+			int bx = x + w - 39 - bw;
+			hub.button(g, bx, y + (h - 18) / 2, bw, 18, more, TwinlyScreen.Style.SECONDARY, details);
+			hub.hit(x, y, bx - x - 3, h, click);
+			hub.hit(x + w - 36, y, 36, h, click);
+		}
 		return h + 8;
 	}
 

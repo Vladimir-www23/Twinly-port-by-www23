@@ -1,5 +1,6 @@
 package dev.twinly.session;
 
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -18,6 +19,7 @@ final class ChatStorageCheck {
 		Path sandbox = Files.createTempDirectory("twinly-disposable-chat");
 		try {
 			verify(sandbox);
+			verifyCompletionPrivacy();
 			verifyEchoGuard();
 			verifyQuotas(sandbox.resolve("budgets"));
 		} finally {
@@ -28,12 +30,37 @@ final class ChatStorageCheck {
 		System.out.println("Scoped chat: recall, privacy, restore, limits, clearing, corruption and legacy isolation OK");
 	}
 
+	private static void verifyCompletionPrivacy() {
+		var late = new SuggestionsBuilder("/home North", 6).suggest("NorthTown").build();
+		var live = new SuggestionsBuilder("/home N", 6).suggest("NewHome").build();
+		check(SessionChat.forCursor(late, 7).isEmpty(), "late suggestion longer than the current input");
+		check(SessionChat.forCursor(live, 7) == live, "valid completion was changed");
+		check(SessionChat.forCursor(live, 6).isEmpty(), "completion extends beyond the cursor");
+		for (String input : List.of("", "/", "/l", "/list", "/warp spawn", "/msg ", "/msg Pl_2", "/tell pla",
+				"/w X", "/minecraft:msg Player", "/plugin:whisper Friend", "hi Pl", "/msg @", "/tell @s",
+				"/minecraft:msg @a", "/execute as @s run warp spawn", "/say run l")) {
+			check(ChatPrivacy.maySuggest(input), "missing ordinary completion: " + input);
+		}
+		for (String input : List.of("/l dummy", "/AuthMe:login dummy", "/register dummy", "/msg Name private text",
+				"/tell Name ", "/pm Name private", "/reply hello", "/w Name /login dummy", "/account pin",
+				"/plugin:msg Name body", "/plugin:msg test@example.invalid", "/login\tdummy", "/warp\n",
+				"/msg @s private", "/tell @a ", "/execute run login dummy", "/execute run l dummy",
+				"/minecraft:execute as @s run authme:reg dummy", "/execute run execute as @s run tell Name text",
+				"/return run plugin:dm Name text", "/warp " + "x".repeat(256))) {
+			check(!ChatPrivacy.maySuggest(input), "unsafe completion request");
+		}
+		check(ChatPrivacy.sensitive("/msg Name") && !ChatPrivacy.recallable("/msg Name"), "completion relaxed private recall");
+	}
+
 	private static void verifyEchoGuard() {
 		var first = new ChatEchoGuard();
 		var second = new ChatEchoGuard();
 		long now = TimeUnit.SECONDS.toNanos(345);
 		check(!first.observe("home", now), "ordinary command guarded");
 		check(!first.observe("me hello", now), "public action guarded");
+		check(!first.observe("return run tell Name hi", now), "private conversation is not a sign-in");
+		check(first.observe("execute as @s run l Lab-Z31", now), "nested alias not armed");
+		check(first.matches("returned Lab-Z31", now) && !first.matches("we run as a group", now), "only nested credential guarded");
 		check(first.observe("l Lab-A7z!", now), "alias not armed");
 		check(first.observe("authme:register Lab-B8y! Lab-B8y!", now), "namespaced command ignored");
 		check(first.observe("verification 871243", now), "verification ignored");

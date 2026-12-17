@@ -9,6 +9,7 @@ import dev.twinly.session.Session;
 import dev.twinly.session.SessionManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -18,7 +19,7 @@ import net.minecraft.util.StringUtil;
 import org.jspecify.annotations.Nullable;
 
 public final class HubScreen extends TwinlyScreen {
-	private static final String BRAND = "twinly by www23";
+	private static final String BRAND = "Twinly";
 
 	public enum Tab {
 		SESSIONS("twinly.tab.sessions", Icon.PLAY),
@@ -82,6 +83,10 @@ public final class HubScreen extends TwinlyScreen {
 		return modal == m;
 	}
 
+	@Nullable ScreenRectangle chatMention() {
+		return modal instanceof HubChatModals.Chat chat ? chat.mentionButton() : null;
+	}
+
 	void setTab(Tab t) {
 		inventory.finish();
 		this.tab = t;
@@ -137,7 +142,7 @@ public final class HubScreen extends TwinlyScreen {
 		String shown = Gfx.ellipsize(name, face, 8, available - reserve);
 		float addressWidth = available - Gfx.width(shown, face, 8);
 		Gfx.textMid(g, shown, face, 8, left, mid, Theme.TEXT);
-		Gfx.textRight(g, Gfx.ellipsize(address, Gfx.R, 7, addressWidth), Gfx.R, 7, right, mid, Theme.TEXT_MUTED);
+		Gfx.textRight(g, Gfx.ellipsize(address, Gfx.R, 7, addressWidth), Gfx.R, 7, right, mid, SessionLabel.color());
 	}
 
 	void footer(GuiGraphicsExtractor g, String text, int cx, int cw, float y) {

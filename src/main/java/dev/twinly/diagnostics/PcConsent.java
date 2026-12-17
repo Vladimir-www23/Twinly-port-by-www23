@@ -1,8 +1,6 @@
 package dev.twinly.diagnostics;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -20,7 +18,7 @@ import java.util.function.Supplier;
  */
 public final class PcConsent {
 	public enum Status { OFF, READING, READY, FAILED }
-	public record Saved(Path csv, Path pc, boolean pcFailed) {}
+	public record Saved(Path csv, boolean includedPc) {}
 
 	private final Executor executor;
 	private final Function<PcSnapshot.Game, PcSnapshot> collect;
@@ -115,39 +113,12 @@ public final class PcConsent {
 	}
 
 	Saved save(SwitchDiagnostics.Report report, Path gameDir, long ticket) throws IOException {
-		Path csv = report.write(gameDir);
 		PcSnapshot pc = snapshot(ticket);
-		if (pc == null) return new Saved(csv, null, false);
-		String name = csv.getFileName().toString();
-		String stem = name.substring(0, name.length() - 4);
-		Path sidecar = csv.resolveSibling(stem + ".pc.txt");
-		// Use owner-private temporary files where supported and publish only complete content.
-		// Do not hold the permission lock across disk I/O or replace an existing file.
-		Path temporary = null, published = null;
-		boolean failed = false;
-		try {
-			temporary = Files.createTempFile(csv.getParent(), stem + "-", ".pc.part");
-			if (snapshot(ticket) == pc) {
-				Files.writeString(temporary, String.join("\n", pc.lines()) + "\n", StandardCharsets.UTF_8);
-				if (snapshot(ticket) == pc) {
-					Files.move(temporary, sidecar);
-					temporary = null;
-					if (snapshot(ticket) == pc) published = sidecar;
-					else Files.deleteIfExists(sidecar); // revoked while publishing
-				}
-			}
-		} catch (IOException | SecurityException | UnsupportedOperationException failure) {
-			failed = true;
-		} finally {
-			if (temporary != null) {
-				try {
-					Files.deleteIfExists(temporary);
-				} catch (IOException | SecurityException | UnsupportedOperationException denied) {
-					// CSV is safe and complete. Warn about a possible PC file, even on revoke.
-					failed = true;
-				}
-			}
+		if (pc != null) {
+			Path combined = report.write(gameDir, pc, () -> snapshot(ticket) == pc);
+			if (combined != null) return new Saved(combined, true);
 		}
-		return new Saved(csv, published, failed);
+		// If consent changed while writing, save only the original, device-free trace.
+		return new Saved(report.write(gameDir), false);
 	}
 }

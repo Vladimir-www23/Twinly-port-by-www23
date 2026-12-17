@@ -72,7 +72,7 @@ final class HudMetrics {
 		int flags = 0;
 		for (Option option : OPTIONS) if (option != Option.PING && option.selected.test(c)) flags |= 1 << option.ordinal();
 		if (flags == 0) return EMPTY;
-		if (c.hudAlignment == TwinlyConfig.HudAlignment.RIGHT) flags |= 1 << OPTIONS.length;
+		if (c.hudAlignment.mirrored()) flags |= 1 << OPTIONS.length;
 		// The editor never touches a real player or level.
 		boolean first = index == 0;
 		if (session == null) return format(c, first ? 3.2 : 0.4, first ? 441 : 169, first ? 20 : 16,
@@ -106,7 +106,7 @@ final class HudMetrics {
 			: "≈" + L10n.t("twinly.info.mib", AccountLoadDisplay.decimal(chunkBytes / 1048576.0, 1))));
 		if (c.hudAllocations) extra.add(L10n.t("twinly.hud.allocations", AccountLoadDisplay.rate(allocations)));
 		if (c.hudPackets) extra.add(L10n.t("twinly.hud.packets", packets < 0 ? "-" : Integer.toString(packets)));
-		boolean right = c.hudAlignment == TwinlyConfig.HudAlignment.RIGHT;
+		boolean right = c.hudAlignment.mirrored();
 		return new Lines(String.join(" · ", right ? primary.reversed() : primary),
 			String.join(" · ", right ? secondary.reversed() : secondary));
 	}

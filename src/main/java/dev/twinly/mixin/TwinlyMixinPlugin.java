@@ -26,6 +26,12 @@ public final class TwinlyMixinPlugin implements IMixinConfigPlugin {
 		FabricLoader loader = FabricLoader.getInstance();
 		if (name.startsWith("ChatPatches")) return loader.getModContainer("chatpatches")
 			.map(c -> c.getMetadata().getVersion().getFriendlyString().equals("8.0.0")).orElse(false);
+		if (name.startsWith("JourneyMapSession")) return loader.getModContainer("journeymap").map(c ->
+			switch (c.getMetadata().getVersion().getFriendlyString()) {
+				case "26.1-6.0.0-beta.66", "26.1-6.0.0-beta.67", "26.2-6.0.10", "26.2-6.0.12",
+					"26.3-6.0.10", "26.3-6.0.12" -> true;
+				default -> false;
+			}).orElse(false);
 		if (name.startsWith("JourneyMap")) return loader.isModLoaded("journeymap");
 		if (name.equals("SimpleShulkerDecorationsMixin")) return loader.isModLoaded("simpleshulkerpreview");
 		if (name.startsWith("SimpleVoice")) return loader.isModLoaded("voicechat");

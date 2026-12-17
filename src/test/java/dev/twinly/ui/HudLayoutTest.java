@@ -24,12 +24,35 @@ public final class HudLayoutTest {
 		}
 	}
 
+	private static void compactSides() {
+		TwinlyConfig c = new TwinlyConfig();
+		var shortFit = new HudLayout.Fit(24, 0, 40, 82);
+		for (HudAlignment alignment : HudAlignment.values()) {
+			c.hudAlignment = alignment;
+			var original = HudLayout.of(c, 2, false);
+			var compact = HudLayout.of(c, 2, false, false, shortFit);
+			if (alignment != HudAlignment.LEFT && alignment != HudAlignment.RIGHT) {
+				check(original.equals(compact), "only side panels fit to content");
+				continue;
+			}
+			check(compact.width() < original.width() && compact.cellWidth() == compact.width(), "trim side gutter");
+			check(HudRow.nameLimit(alignment, compact.cellWidth(), false, true, 40) >= 24, "ping and mention fit");
+			check(compact.height() == original.height(), "content fit does not move rows");
+			var subtitle = HudLayout.of(c, 2, false, true, new HudLayout.Fit(24, 90, 40, 82));
+			check(subtitle.cellWidth() >= 90 + 35 && subtitle.cellWidth() > compact.cellWidth(), "subtitle fits");
+			var header = HudLayout.of(c, 2, false, true, new HudLayout.Fit(12, 0, 0, 113));
+			check(header.cellWidth() == 113 && header.width() == 113, "localized hint reserves width");
+			var longName = HudLayout.of(c, 2, false, false, new HudLayout.Fit(170, 0, 40, 82));
+			check(longName.width() == original.width(), "cap long names as before");
+		}
+	}
+
 	private static void rows() {
 		for (int width : new int[] {140, 150, 208, 610}) {
 			for (float status : new float[] {0, 11, 26.5f, 52}) for (float extras : new float[] {0, 27, 69, 208}) {
 				float info = HudRow.infoWidth(status, extras);
 				for (boolean mention : new boolean[] {true, false}) {
-					float max = HudRow.nameLimit(width, false, mention, info);
+					float max = HudRow.nameLimit(HudAlignment.JUSTIFIED, width, false, mention, info);
 					if (max < 10) continue;
 					for (float name : new float[] {10, max}) {
 						var l = HudRow.of(HudAlignment.LEFT, width, false, name, mention, status, extras);
@@ -40,9 +63,22 @@ public final class HudLayoutTest {
 							"ping, bars and optional metrics mirror");
 						check(l.name() >= l.face() + 8 && l.name() + name <= l.metrics() && r.name() + name <= r.face(),
 							"identity and status within the row");
+						if (mention && info > 0) {
+							var plain = HudRow.of(HudAlignment.LEFT, width, false, name, false, status, extras);
+							check(l.equals(plain) && l.mark() - 2 > l.name() + name && l.mark() + 2 < l.metrics(),
+								"mention fits existing gap; data does not jump");
+							check(r.mark() + 2 < r.name() && r.mark() - 2 > r.metrics() + extras,
+								"same clearance for right alignment");
+						}
 						var j = HudRow.of(HudAlignment.JUSTIFIED, width, false, name, mention, status, extras);
 						check(j.face() == l.face() && (info == 0 ? j.name() + name + (mention ? 7 : 0)
 							: j.status() + status) == width - 7, "justify anchors, never stretches glyphs");
+						var mirror = HudRow.of(HudAlignment.JUSTIFIED_LEFT, width, false, name, mention, status, extras);
+						check(j.face() + mirror.face() + 8 == width && j.number() + mirror.number() == width
+							&& j.name() + mirror.name() + name == width && j.mark() + mirror.mark() == width,
+							"justified identity, nickname and mention mirror");
+						check(j.status() + mirror.status() + status == width
+							&& j.metrics() + mirror.metrics() + extras == width, "justify from left mirrors each metric");
 						var c = HudRow.of(HudAlignment.CENTER, width, true, name, mention, status, extras);
 						check(c.number() - 3 + c.name() + name + (mention ? 7 : 0) == width
 							&& c.metrics() + c.status() + status == width, "center both groups independently");
@@ -99,6 +135,14 @@ public final class HudLayoutTest {
 				c.resetNotificationPosition();
 				var original = NotificationLayout.at(c, sw, sh, h);
 				check(original.x() == sw - 204 && original.y() == sh - 8 - h, "legacy toast anchor");
+				var above = original.avoidButton(false, h, sh, sw - 40, sh - 66, sw - 8, sh - 10);
+				check(above.y() + h == sh - 66 - NotificationLayout.GAP, "mention button remains visible");
+				if (sw >= 320) {
+					var beside = original.avoidButton(false, sh - 16, sh, sw - 40, sh - 66, sw - 8, sh - 10);
+					check(beside.x() + beside.width() < sw - 40, "full-height toast stack clears an adjacent mention");
+				}
+				check(original.equals(original.avoidButton(false, h, sh, 8, 8, 40, 40)), "avoid only an intersecting stack");
+				check(original.equals(NotificationLayout.at(c, sw, sh, h)), "never move the saved toast anchor");
 				for (int i = 0; i <= 100; i++) {
 					c.notificationX = i / 100f;
 					c.notificationY = 1 - c.notificationX;
@@ -132,8 +176,89 @@ public final class HudLayoutTest {
 		System.out.println("TWINLY_TOAST_LAYOUT_PASS 4848 placements, four-card stacks, defaults, persistence, bounds");
 	}
 
+	private static void switchBanner() {
+		Gson gson = new Gson();
+		var c = gson.fromJson("{\"uiScaleVersion\":1,\"notificationScalePercent\":57}", TwinlyConfig.class);
+		c.normalizeNotifications();
+		check(c.bannerScalePercent == 57 && c.bannerStyle == TwinlyConfig.BannerStyle.PILL
+			&& c.bannerX == 0.5f && c.bannerY == 0, "legacy top-center pill uses existing scale");
+		c.notificationScalePercent = 96;
+		c.normalizeNotifications();
+		check(c.bannerScalePercent == 57, "changing toast scale must not affect the switch banner");
+		c.notificationX = 0.83f;
+		c.notificationY = 0.26f;
+		c.hudX = 0.25f;
+		c.hudY = 0.75f;
+		int checks = 0;
+		for (int sw : new int[] {220, 320, 640, 1920}) for (int sh : new int[] {230, 240, 360, 1080}) {
+			for (int[] shape : new int[][] {{118, 22}, {196, 30}, {28, 28}, {Math.min(sw - 16, 260), 22}}) {
+				int w = shape[0], h = shape[1];
+				c.resetBannerPosition();
+				var top = NotificationLayout.banner(c, sw, sh, w, h, 1);
+				check(top.y() == 8 && Math.abs(2 * top.x() + w - sw) <= 1, "switch banner default center");
+				for (float units : new float[] {0.5f, 1f, 2.75f}) for (int i = 0; i <= 100; i++) {
+					c.bannerX = i / 100f;
+					c.bannerY = 1 - c.bannerX;
+					var b = NotificationLayout.banner(c, sw, sh, w, h, units);
+					b.placeBanner(c, sw, sh, b.x(), b.y(), units);
+					check(b.equals(NotificationLayout.banner(c, sw, sh, w, h, units)), "switch drag round trip");
+					int bottom = OverlaySpace.bottom(sw, sh, b.x(), w, units);
+					check(b.x() >= 8 && b.x() + w <= sw - 8 && b.y() >= 8 && b.y() + h <= bottom - 8,
+						"switch within safe area");
+					check(b.contains(b.x(), b.y()) && !b.contains(b.x() + w, b.y()), "switch hit test");
+					checks++;
+				}
+			}
+		}
+		check(c.notificationX == 0.83f && c.notificationY == 0.26f && c.hudX == 0.25f && c.hudY == 0.75f,
+			"switch movement does not move other overlays");
+		c.bannerX = 0.123f;
+		c.bannerY = 0.789f;
+		c.bannerScalePercent = 42;
+		for (var style : TwinlyConfig.BannerStyle.values()) {
+			c.bannerStyle = style;
+			var saved = gson.fromJson(gson.toJson(c), TwinlyConfig.class);
+			saved.normalizeNotifications();
+			check(saved.bannerStyle == style && saved.bannerScalePercent == 42 && saved.notificationScalePercent == 96
+				&& saved.bannerX == c.bannerX && saved.bannerY == c.bannerY, "independent banner preferences persist");
+		}
+		c.bannerStyle = null;
+		c.bannerScalePercent = 999;
+		c.bannerX = Float.NaN;
+		c.bannerY = -30;
+		c.normalizeNotifications();
+		check(c.bannerX == 0.5f && c.bannerY == 0 && c.bannerScalePercent == 100
+			&& c.bannerStyle == TwinlyConfig.BannerStyle.PILL, "damaged banner settings recover");
+		System.out.println("SWITCH_BANNER_PASS " + checks + " safe placements, drag, styles and independent migration");
+	}
+
+	private static void savedHudPosition() {
+		Gson gson = new Gson();
+		TwinlyConfig old = gson.fromJson("{}", TwinlyConfig.class);
+		old.normalizeHudPosition();
+		check(old.hudX == 0 && old.hudY == 0, "missing positions keep the top-left default");
+		for (String bad : new String[] {"\"NaN\"", "NaN", "1e400", "-1e400"}) {
+			for (boolean x : new boolean[] {true, false}) {
+				String coords = x ? "\"hudX\":" + bad + ",\"hudY\":0.75" : "\"hudX\":0.25,\"hudY\":" + bad;
+				TwinlyConfig c = gson.fromJson("{\"hudAlignment\":\"RIGHT\"," + coords + "}", TwinlyConfig.class);
+				c.normalizeHudPosition();
+				c.bannerScalePercent = 37;
+				TwinlyConfig saved = gson.fromJson(gson.toJson(c), TwinlyConfig.class);
+				check(saved.hudX == (x ? 0f : 0.25f) && saved.hudY == (x ? 0.75f : 0f)
+					&& saved.hudAlignment == HudAlignment.RIGHT && saved.bannerScalePercent == 37,
+					"repair only damaged axis and allow subsequent settings saves");
+			}
+		}
+		old.hudX = -0.5f;
+		old.hudY = 2f;
+		old.normalizeHudPosition();
+		check(old.hudX == 0 && old.hudY == 1, "out-of-range finite positions still clamp");
+	}
+
 	public static void main(String[] args) {
+		savedHudPosition();
 		notificationLayout();
+		switchBanner();
 		safeArea();
 		for (int width : new int[] {48, 73, 116}) {
 			int last = 1;
@@ -210,6 +335,7 @@ public final class HudLayoutTest {
 			oldScale.migrateScales(3, menu, toast, hud);
 			check(oldScale.hubScalePercent == menu.percent(3.75f), "old menu size");
 			check(oldScale.notificationScalePercent == toast.percent(2.25f), "old notification size");
+			check(oldScale.bannerScalePercent == oldScale.notificationScalePercent, "switch size after legacy conversion");
 			float formerly = pct <= 100 ? 0.2f + 2.8f * pct / 100 : 3f + 7f * (pct - 100) / 300;
 			check(oldScale.hudScalePercent() == hud.percent(formerly), "old HUD curve");
 			TwinlyConfig reload = json.fromJson(json.toJson(oldScale), TwinlyConfig.class);
@@ -223,7 +349,12 @@ public final class HudLayoutTest {
 		check(integerScale.hudScalePercent() == hud.percent(4), "pre-percentage HUD upgrade");
 		System.out.println("SCALE_RANGES_PASS " + ranges + " x 100 steps, migration, numeric entry and drag bounds");
 		TwinlyConfig c = new Gson().fromJson("{\"hudAlignment\":\"JUSTIFIED\"}", TwinlyConfig.class);
-		check(c.hudAlignment == HudAlignment.JUSTIFIED, "old alignment migrated");
+		check(c.hudAlignment == HudAlignment.JUSTIFIED && !c.hudAlignment.mirrored(), "old alignment migrated");
+		c.hudAlignment = HudAlignment.JUSTIFIED_LEFT;
+		var mirrorConfig = json.fromJson(json.toJson(c), TwinlyConfig.class);
+		check(mirrorConfig.hudAlignment.mirrored() && mirrorConfig.hudAlignment.justified()
+			&& mirrorConfig.hudAlignment.pickerIndex() == HudAlignment.JUSTIFIED.ordinal()
+			&& mirrorConfig.notificationAlignment == HudAlignment.LEFT, "mirror is saved, toasts unchanged");
 		check(Arrays.equals(c.pingThresholds(), PingThresholds.defaults()), "default ranges for old config");
 		check(c.pingBars(-1) == 0 && c.pingBars(0) == 5 && c.pingBars(50) == 5 && c.pingBars(51) == 4, "first range");
 		int[] custom = {0, 49, 100, 401};
@@ -264,6 +395,7 @@ public final class HudLayoutTest {
 		}
 		check(c.hudPing && !gson.fromJson("{\"hudPing\":false}", TwinlyConfig.class).hudPing, "legacy ping and opt-out");
 		rows();
+		compactSides();
 		int checks = 0;
 		for (HudAlignment alignment : HudAlignment.values()) {
 			c.hudAlignment = alignment;
@@ -281,6 +413,22 @@ public final class HudLayoutTest {
 				for (int live : new int[] {0, 1, 2, 3, 5, 7, 8, 9, 10, 20}) {
 					check(HudLayout.of(c, live, true).equals(HudLayout.of(c, 2, false)), "fixed, realistic preview");
 					var layout = HudLayout.of(c, live, false);
+					var fit = new HudLayout.Fit(24, 0, c.hudPing ? 40 : 0, c.hudHints ? 104 : 82);
+					var tight = HudLayout.of(c, live, false, false, fit);
+					if (!alignment.fitsContent()) check(tight.equals(layout), "fixed alignment");
+					else {
+						check(tight.cellWidth() <= layout.cellWidth(), "fit cannot grow a card");
+						float info = HudRow.infoWidth(fit.status(), HudMetrics.width(c, false));
+						check(HudRow.nameLimit(alignment, tight.cellWidth(), false, true, info) >= fit.name(), "side text budget");
+						check(tight.width() >= fit.minPanel(), "heading fits");
+						check(tight.cellWidth() >= HudMetrics.width(c, true) + 16, "secondary fields fit");
+						for (int i = 0; i < tight.slots(); i++) {
+							int x = tight.columnX(i), y = tight.rowY(i);
+							check(x >= 0 && x + tight.widthAt(i) <= tight.width(), "compact card in bounds");
+							if (i > 0) check(tight.columnX(i - 1) + tight.widthAt(i - 1) <= x
+								|| tight.rowY(i - 1) + tight.cellHeight() <= y, "compact cards do not overlap");
+						}
+					}
 					check(layout.slots() == Math.min(live, 9), "hotkey limit");
 					check(layout.cellWidth() >= HudMetrics.width(c, false) + (layout.stacked() ? 75 : 150), "primary extras fit");
 					if (HudMetrics.width(c, true) > 0) {

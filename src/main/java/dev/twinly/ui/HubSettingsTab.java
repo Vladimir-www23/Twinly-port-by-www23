@@ -18,6 +18,7 @@ final class HubSettingsTab {
 	private final HubScreen hub;
 	private final PercentControl.Slider menuScale;
 	private final PercentControl.Slider notificationScale;
+	private final PercentControl.Slider bannerScale;
 	private final PercentControl.Slider hudScale;
 	private float lastHeight = 400;
 
@@ -26,6 +27,7 @@ final class HubSettingsTab {
 		hudScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().setHudScalePercent(value));
 		menuScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().hubScalePercent = value);
 		notificationScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().notificationScalePercent = value);
+		bannerScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().bannerScalePercent = value);
 	}
 
 	void draw(GuiGraphicsExtractor g, int cx, int cy, int cw, int ch) {
@@ -44,8 +46,6 @@ final class HubSettingsTab {
 		if (!ChatPatchesCompat.present()) {
 			s.toggle("saveSessionChat", L10n.t("twinly.chat.persist"), null, c.saveSessionChat, v -> c.saveSessionChat = v);
 		}
-		s.buttons(L10n.t("twinly.chat.archive"), ChatPatchesCompat.present() ? "Chat Patches" : null,
-			new String[] {L10n.t("twinly.chat.clear")}, new Runnable[] {() -> hub.openModal(new ClearChatModal(hub))});
 		s.section(L10n.t("twinly.settings.appearance"));
 		s.palette(c);
 		s.scale(L10n.t("twinly.settings.hub_scale"), c.hubScalePercent, menuScale);
@@ -56,10 +56,12 @@ final class HubSettingsTab {
 		s.segmented(L10n.t("twinly.settings.hud_layout"),
 			new String[] {L10n.t("twinly.settings.hud_vertical"), L10n.t("twinly.settings.hud_horizontal")},
 			c.hudHorizontal ? 1 : 0, index -> c.hudHorizontal = index == 1);
-		s.segmented(L10n.t("twinly.settings.hud_alignment"),
-			new String[] {L10n.t("twinly.settings.hud_left"), L10n.t("twinly.settings.hud_right"),
-				L10n.t("twinly.settings.hud_center"), L10n.t("twinly.settings.hud_justified")},
-			c.hudAlignment.ordinal(), index -> c.hudAlignment = TwinlyConfig.HudAlignment.values()[index]);
+		s.segmented(L10n.t("twinly.settings.hud_alignment"), HudEditScreen.alignments(),
+			c.hudAlignment.pickerIndex(), index -> c.hudAlignment = TwinlyConfig.HudAlignment.values()[index]);
+		if (c.hudAlignment.justified()) {
+			s.segmented(L10n.t("twinly.settings.hud_text_edge"), HudEditScreen.edges(),
+				c.hudAlignment.mirrored() ? 1 : 0, HudEditScreen::textEdge);
+		}
 		s.buttons(L10n.t("twinly.settings.hud_pos"), c.hudX == 0 && c.hudY == 0 ? L10n.t("twinly.settings.hud_top_left") : null,
 			new String[] {L10n.t("twinly.btn.reset"), L10n.t("twinly.btn.edit")},
 			new Runnable[] {() -> {
@@ -79,6 +81,17 @@ final class HubSettingsTab {
 		s.buttons(L10n.t("twinly.settings.keybinds"), Gfx.ellipsize(keyHint, Gfx.R, 7, Math.max(48, cw - 166)),
 			new String[] {L10n.t("twinly.btn.configure")},
 			new Runnable[] {() -> hub.openModal(new KeybindModal(hub))});
+
+		s.section(L10n.t("twinly.banner.title"));
+		s.scale(L10n.t("twinly.hud_edit.scale"), c.bannerScalePercent, bannerScale);
+		s.buttons(L10n.t("twinly.settings.hud_pos"), null,
+			new String[] {L10n.t("twinly.btn.reset"), L10n.t("twinly.btn.edit")},
+			new Runnable[] {() -> {
+				c.resetBannerPosition();
+				TwinlyConfig.save();
+			}, () -> hub.mc().gui.setScreen(new NotificationEditScreen(hub, true))});
+		s.segmented(L10n.t("twinly.banner.style"), SwitchBanner.styles(), c.bannerStyle.ordinal(),
+			i -> c.bannerStyle = TwinlyConfig.BannerStyle.values()[i]);
 
 		s.section(L10n.t("twinly.info.settings"));
 		s.sessionFields(c);
@@ -287,9 +300,6 @@ final class HubSettingsTab {
 		}
 
 		void buttons(String title, @Nullable String hint, String[] labels, Runnable[] actions) {
-			if (title.equals(L10n.t("twinly.chat.archive")) && !hub.hasModal() && hub.hovered(x, y, w, HubScreen.ROW)) {
-				hub.tooltip(L10n.t(ChatPatchesCompat.present() ? "twinly.chat.patches_tip" : "twinly.chat.persist_tip"));
-			}
 			float mid = label(title, hint, true, x);
 			int bx = x + w;
 			for (int i = labels.length - 1; i >= 0; i--) {

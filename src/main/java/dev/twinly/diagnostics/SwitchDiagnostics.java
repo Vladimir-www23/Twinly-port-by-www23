@@ -5,12 +5,14 @@ import java.io.IOException;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.BooleanSupplier;
 
 /**
  * Opt-in flight recorder. The API deliberately accepts no strings, accounts, packets or paths as
@@ -33,8 +35,21 @@ public final class SwitchDiagnostics {
 		RECEIVED_BYTES, SENT_BYTES, BACKGROUND_WORK, PACK_STATE, QUIET_REMAINING_MS,
 		QUIET_RELOAD_WAIT, QUIET_RELOAD_WAIT_CAP, PACK_PUSH, PACK_POP, HUD_STATE, HUD_CALLS,
 		AUTO_STALL, STALL_CONTEXT, INPUT_STATE, SODIUM_VISIBLE, SLOW_VISIBILITY_SAMPLE, CLIENT_SAMPLE_UNAVAILABLE,
-		PING_SENT, PING_RTT, PING_ABS_DELTA, PING_STATUS, AUTO_RTT
+		PING_SENT, PING_RTT, PING_ABS_DELTA, PING_STATUS, AUTO_RTT,
+		PHASE_ACQUIRE, PHASE_EXTRACT, PHASE_RENDER_TASKS, PHASE_WORLD, PHASE_GUI,
+		PHASE_SUBMIT, PHASE_PRESENT, PHASE_LIMIT
 	}
+
+	/** Only completed calls on the thread that drives runTick. Never a GPU or monitor timer. */
+	public enum Phase {
+		ACQUIRE(Kind.PHASE_ACQUIRE), EXTRACT(Kind.PHASE_EXTRACT), RENDER_TASKS(Kind.PHASE_RENDER_TASKS),
+		WORLD(Kind.PHASE_WORLD), GUI(Kind.PHASE_GUI), SUBMIT(Kind.PHASE_SUBMIT),
+		PRESENT(Kind.PHASE_PRESENT), LIMIT(Kind.PHASE_LIMIT);
+
+		final Kind kind;
+		Phase(Kind kind) { this.kind = kind; }
+	}
+	private static final Phase[] PHASES = Phase.values();
 
 	static final long WINDOW = 2_000_000_000L;
 	private static final long POLL = 100_000_000L;
@@ -127,6 +142,15 @@ public final class SwitchDiagnostics {
 	/** Ignore cheap calls instead of filling the ring with a marker per phase per frame. */
 	public static void finishSlowTimer(Kind kind, long start) {
 		if (start != 0 && enabled && System.nanoTime() - start >= 2_000_000L) record(kind, start, 0);
+	}
+
+	/** Aggregate without growing the event ring at normal FPS. No retained render objects. */
+	public static void finishPhase(Phase phase, long start) {
+		if (start == 0 || !enabled) return;
+		long end = System.nanoTime();
+		synchronized (SwitchDiagnostics.class) {
+			if (enabled && Thread.currentThread() == frameThread) recorder.phase(phase, start, end);
+		}
 	}
 
 	public static void mark(Kind kind) {
@@ -406,18 +430,27 @@ public final class SwitchDiagnostics {
 		private final List<String> head = new ArrayList<>();
 		private final int lines;
 		private final int partial;
+		private final String stem;
 
 		Report(List<Trace> snapshots) {
 			traces = List.copyOf(snapshots);
-			head.add("# Twinly switch trace v2.1. Correlation only. No account/server identifiers, user text or packet data.");
+			String version = PcSnapshot.twinlyVersion();
+			Trace latest = traces.getLast();
+			stem = "Twinly-" + version + "-" + latest.clock.filename(latest.start);
+			head.add("# Twinly switch trace v2.2. twinly=" + version + ". No account/server identifiers, user text or packet data.");
+			head.add("# Timeline per window: trigger, switch return, peak frame >=100ms (prefer focused play), peak RTT >=250ms at/after trigger.");
+			head.add("# +ms = interval END relative to trigger. FG/BG = role. Longest SLOW_* >=50ms and PHASE_* in frame may overlap; not causes.");
+			var summaries = traces.stream().map(TraceTimeline::of).toList();
+			for (TraceTimeline summary : summaries) head.add(summary.line());
+			head.add("# local_time: estimated from recording start + monotonic elapsed, including local UTC offset. Clock changes may shift it.");
 			head.add("# First five columns retain v1 units. switch_id now identifies ANY trigger. offset_ns is relative to that trigger.");
 			head.add("# origin_ns is relative to the oldest exported trigger. Overlaps repeat: compare origin_ns + offset_ns.");
 			head.add("# session is a process-local ordinal, never an account. 0/CLIENT = global or not bound yet. Role at event time.");
-			head.add("# Up to eight windows, 2s prehistory. Switch: +2s after return. Manual: +2s. Background close: +60s from trigger.");
+			head.add("# Up to eight windows, 2s prehistory. Switch: +2s after return. Background close: +60s from trigger.");
 			head.add("# AUTO_STALL: 2s before a frame gap through 2s after. Focused play, >=100ms and >=3x recent average, or >=250ms.");
 			head.add("# AUTO_RTT: focused play, >=250ms and >=3x previous adjacent RTT. Existing open windows also retain spikes.");
 			head.add("# Repeated spikes share auto windows (up to 30s). FRAME/LONG_FRAME value 1=interval outside uninterrupted focused play.");
-			head.add("# Two strongest distinct frame gaps, latest auto RTT, manual and ongoing close prioritized. Windows replaced since clear: "
+			head.add("# Two strongest distinct frame gaps, latest auto RTT and ongoing close prioritized. Windows replaced since clear: "
 				+ (snapshots.getLast().id - snapshots.size()) + ".");
 			head.add("# Routes: reconfiguration, transfer or respawn. End 2s after first steady frames (parked: first deferred chunk), 30s cap.");
 			head.add("# RESPAWN_BEGIN may also be a normal dimension change or death. TRANSFER_CONNECT links the next new foreground login only.");
@@ -428,6 +461,11 @@ public final class SwitchDiagnostics {
 			head.add("# FRAME = runTick start-to-start. compact=true: FRAME_BATCH = peak interval/count per ~250ms, LONG_FRAME >=100ms (overlap).");
 			head.add("# Compact fallback omits registry, per-chunk and sub-50ms render/phase events and uses the same milestones. ring_overflow indicates missing history.");
 			head.add("# GAME_RENDER is elapsed client render call time, not GPU. RENDER_INVALIDATE is allChanged, not mesh completion.");
+			head.add("# PHASE_*: elapsed client thread time during FRAME/LONG_FRAME >=100ms, at same interval end; value = completed calls.");
+			head.add("# ACQUIRE = next surface texture, EXTRACT = prepare render state, RENDER_TASKS = pending render work.");
+			head.add("# WORLD = renderLevel and GUI = GUI draw, both nested in GAME_RENDER. SUBMIT = frame submission.");
+			head.add("# PRESENT = surface present (26.1: flipFrame including end-of-frame cleanup); LIMIT = FPS limiter.");
+			head.add("# Missing phases are not zero (e.g. no surface or an unavailable hook). These are not GPU or pure wait times.");
 			head.add("# GC_SAMPLE: count and aggregate JVM collection time since prior poll (~100ms), not an exact pause or timestamp.");
 			head.add("# INPUT_STATE flags: 1=world+player, 2=focused, 4=mouse grabbed, 8=paused, 16=screen, 32=overlay, 64=heavy throttle, 128=advancing.");
 			head.add("# ~100ms poll. VISIBLE_SECTIONS / SODIUM_VISIBLE = renderer count at poll, possibly stale. CLIENT_SAMPLE_UNAVAILABLE = poll failed.");
@@ -453,16 +491,16 @@ public final class SwitchDiagnostics {
 			head.add("# JourneyMap stack flags: 32=ImageHolder.clear with lock/park, 64=ThemeLoader, 128=client reset. Snapshots, not durations.");
 			head.add("# Areas: 0=other, 1=JourneyMap, 2=Sodium, 3=Litematica, 4=Simple Voice Chat, 5=Twinly, 6=network, 7=rendering, 8=resources.");
 			long origin = snapshots.getFirst().start;
-			for (Trace trace : snapshots) {
-				int rtts = 0;
-				for (Kind kind : trace.data.kind) if (kind == Kind.PING_RTT) rtts++;
+			for (int i = 0; i < traces.size(); i++) {
+				Trace trace = traces.get(i);
+				int rtts = summaries.get(i).replies();
 				head.add("# switch_id=" + trace.id + " trigger=" + trace.trigger + " origin_ns=" + (trace.start - origin)
 					+ " complete=" + trace.reading.complete() + " finished=" + trace.finished + " timed_out=" + trace.timeout
 					+ " history_short=" + trace.shortHistory + " ring_overflow=" + trace.overflow
 					+ " compact=" + trace.compact + " gc_available=" + trace.gc + " stack_available=" + trace.stack
 					+ " baseline_ns=" + trace.reading.baselineNs + " peak_ns=" + trace.reading.peakNs + " rtt_samples=" + rtts);
 			}
-			head.add("switch_id,offset_ns,kind,duration_ns,value,session,role");
+			head.add("switch_id,offset_ns,kind,duration_ns,value,session,role,local_time");
 			int size = head.size(), incomplete = 0;
 			for (Trace trace : snapshots) {
 				size += trace.data.time.length;
@@ -476,43 +514,81 @@ public final class SwitchDiagnostics {
 		public int incomplete() { return partial; }
 		public int lineCount() { return lines; }
 
+		/** Caller supplies a still-authorized device snapshot; the report itself never retains it. */
+		public int lineCount(PcSnapshot pc) {
+			return lines + (pc == null ? 0 : pc.lines().size());
+		}
+
 		public String line(int index) {
+			return line(index, null);
+		}
+
+		public String line(int index, PcSnapshot pc) {
+			return line(index, pc, null);
+		}
+
+		private String line(int index, PcSnapshot pc, TraceTime.Cursor cursor) {
+			if (index > 0 && pc != null) {
+				if (index <= pc.lines().size()) return pc.lines().get(index - 1);
+				index -= pc.lines().size();
+			}
 			if (index < head.size()) return head.get(index);
 			int row = index - head.size();
 			for (Trace trace : traces) {
-				if (row < trace.data.time.length) return row(trace, row);
+				if (row < trace.data.time.length) return row(trace, row, cursor);
 				row -= trace.data.time.length;
 			}
 			throw new IndexOutOfBoundsException(index);
 		}
 
-		private static String row(Trace trace, int i) {
+		private static String row(Trace trace, int i, TraceTime.Cursor cursor) {
 			Data data = trace.data;
 			int owner = data.owner[i];
 			String role = owner == 0 ? "CLIENT" : owner > 0 ? "FOREGROUND" : "BACKGROUND";
 			return trace.id + "," + (data.time[i] - trace.start) + "," + data.kind[i]
-				+ "," + data.duration[i] + "," + data.value[i] + "," + Math.abs(owner) + "," + role;
+				+ "," + data.duration[i] + "," + data.value[i] + "," + Math.abs(owner) + "," + role
+				+ "," + (cursor == null ? trace.clock.event(data.time[i]) : cursor.event(trace.clock, data.time[i]));
 		}
 
 		Path write(Path gameDir) throws IOException {
+			return write(gameDir, null, () -> true);
+		}
+
+		/** Stream exactly the previewed rows. Never publish a partial file or a revoked snapshot. */
+		Path write(Path gameDir, PcSnapshot pc, BooleanSupplier valid) throws IOException {
 			Path folder = Files.createDirectories(gameDir.resolve("logs").resolve("twinly"));
-			Path file = Files.createTempFile(folder, "switch-", ".csv");
-			try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-				for (String line : head) {
-					out.write(line);
-					out.write('\n');
-				}
-				for (Trace trace : traces) {
-					for (int i = 0; i < trace.data.time.length; i++) {
-						out.write(row(trace, i));
+			Path temp = Files.createTempFile(folder, ".Twinly-", ".part");
+			try {
+				try (BufferedWriter out = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+					var cursor = new TraceTime.Cursor();
+					int total = lineCount(pc);
+					for (int i = 0; i < total; i++) {
+						if ((i & 1023) == 0 && !valid.getAsBoolean()) return null;
+						out.write(line(i, pc, cursor));
 						out.write('\n');
 					}
 				}
-			} catch (IOException | RuntimeException failure) {
+				if (!valid.getAsBoolean()) return null;
+				Path file = publish(temp, stem);
+				if (valid.getAsBoolean()) return file;
 				Files.deleteIfExists(file);
-				throw failure;
+				return null;
+			} finally {
+				Files.deleteIfExists(temp);
 			}
-			return file;
+		}
+
+		// Serialize the short final rename, not recording, preview or report encoding.
+		private static synchronized Path publish(Path temp, String stem) throws IOException {
+			for (int attempt = 1; attempt <= 1000; attempt++) {
+				String suffix = attempt == 1 ? "" : "-" + attempt;
+				try {
+					return Files.move(temp, temp.resolveSibling(stem + suffix + ".csv"));
+				} catch (FileAlreadyExistsException duplicate) {
+					// Re-export of the same recording. Never replace the previous selection.
+				}
+			}
+			throw new IOException("Too many exports of the same recording");
 		}
 	}
 
@@ -546,7 +622,7 @@ public final class SwitchDiagnostics {
 
 	static record Trace(int id, Kind trigger, long start, boolean finished, boolean timeout,
 	                    boolean shortHistory, boolean overflow, boolean compact, boolean gc, boolean stack,
-	                    Data data, Reading reading) {}
+	                    Data data, Reading reading, TraceTime clock) {}
 
 	private static final class Capture {
 		final int id;
@@ -657,6 +733,7 @@ public final class SwitchDiagnostics {
 		static final int SIZE = 32768, COMPACT_SIZE = 32768;
 		private final ArrayList<Capture> captures = new ArrayList<>(LIMIT);
 		private Ring live, compact;
+		private TraceTime clock;
 		private long started, lastFrame, lastStack, lastSessions, lastWork;
 		private int nextId, pending, transfer, connecting;
 		private long batchStart, batchPeak;
@@ -664,11 +741,18 @@ public final class SwitchDiagnostics {
 		private final int[] owners = new int[MAX_SESSIONS];
 		private final long[] received = new long[MAX_SESSIONS], sent = new long[MAX_SESSIONS], sampled = new long[MAX_SESSIONS];
 		private int slot;
+		private final long[] phaseNs = new long[PHASES.length];
+		private final int[] phaseCalls = new int[PHASES.length];
 		private long usual;
 		private boolean playing;
 		boolean gcAvailable, stackAvailable;
 
 		void start(long now) {
+			start(now, TraceTime.now(now));
+		}
+
+		void start(long now, TraceTime anchor) {
+			clock = anchor;
 			started = batchStart = lastStack = now;
 			lastSessions = now - POLL_SESSIONS;
 			lastWork = -1;
@@ -682,6 +766,8 @@ public final class SwitchDiagnostics {
 			stackAvailable = true;
 			usual = 0;
 			java.util.Arrays.fill(owners, 0);
+			java.util.Arrays.fill(phaseNs, 0);
+			java.util.Arrays.fill(phaseCalls, 0);
 		}
 
 		void stop() {
@@ -869,6 +955,13 @@ public final class SwitchDiagnostics {
 			compact.add(now, kind, elapsed, value, owner);
 		}
 
+		void phase(Phase phase, long start, long end) {
+			if (lastFrame == Long.MIN_VALUE || start < lastFrame || end < start) return;
+			int i = phase.ordinal();
+			phaseNs[i] += end - start;
+			phaseCalls[i]++;
+		}
+
 		void frame(long now) {
 			frame(now, 0);
 		}
@@ -893,6 +986,15 @@ public final class SwitchDiagnostics {
 				batchCount++;
 				batchPeak = Math.max(batchPeak, elapsed);
 				if (elapsed >= POLL) compact.add(now, Kind.LONG_FRAME, elapsed, flags, foreground);
+				// Phase totals share the frame end timestamp, including compact fallback. On
+				// smooth frames they cost no extra ring entries, nor any per-call allocations.
+				for (int i = 0; i < PHASES.length; i++) {
+					if (elapsed >= AUTO_MIN && phaseCalls[i] > 0) {
+						add(now, PHASES[i].kind, phaseNs[i], phaseCalls[i], foreground);
+					}
+					phaseNs[i] = 0;
+					phaseCalls[i] = 0;
+				}
 				if (now - batchStart >= STALL) {
 					compact.add(now, Kind.FRAME_BATCH, batchPeak, batchCount, 0);
 					batchStart = now;
@@ -946,7 +1048,7 @@ public final class SwitchDiagnostics {
 			boolean timeout = elapsed && (!c.finished || (c.trigger != Kind.BACKGROUND_CLOSE && c.end + WINDOW > c.limit));
 			boolean full = elapsed && !timeout && !overflow && !shortHistory;
 			Reading reading = new Reading(false, full, c.frames, c.baseline, c.peak);
-			return new Trace(c.id, c.trigger, c.start, c.finished, timeout, shortHistory, overflow, summarized, gcAvailable, stackAvailable, data, reading);
+			return new Trace(c.id, c.trigger, c.start, c.finished, timeout, shortHistory, overflow, summarized, gcAvailable, stackAvailable, data, reading, clock);
 		}
 	}
 }

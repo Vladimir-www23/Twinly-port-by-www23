@@ -1,17 +1,17 @@
 package dev.twinly.mixin;
 
-import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.twinly.L10n;
 import dev.twinly.ui.ChatTargetPanel;
 import dev.twinly.ui.Notifications;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.chat.ChatAbilities;
 import net.minecraft.network.chat.Style;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -33,8 +33,10 @@ public abstract class ChatScreenMixin implements ChatTargetPanel.Host {
 	@Unique private final ChatTargetPanel twinly$selector = new ChatTargetPanel();
 	@Unique private String twinly$requested = "";
 	@Unique private boolean twinly$requestedDraft;
+	@Unique private boolean twinly$removed;
 
 	@Override public ChatTargetPanel twinly$panel() { return twinly$selector; }
+	@Override public boolean twinly$editing(EditBox field) { return !twinly$removed && input == field; }
 
 	@Inject(method = "<init>(Ljava/lang/String;ZZ)V", at = @At("TAIL"))
 	private void twinly$requestedText(String initial, boolean draft, boolean closeOnSubmit, CallbackInfo ci) {
@@ -44,12 +46,14 @@ public abstract class ChatScreenMixin implements ChatTargetPanel.Host {
 
 	@WrapMethod(method = "init()V")
 	private void twinly$open(Operation<Void> original) {
+		twinly$removed = false;
 		initial = twinly$selector.open(initial, twinly$requested, twinly$requestedDraft);
 		twinly$selector.displaying(() -> original.call());
 	}
 
 	@WrapMethod(method = "removed")
 	private void twinly$close(Operation<Void> original) {
+		twinly$removed = true;
 		twinly$selector.close(input, shouldDiscardDraft());
 		twinly$selector.displaying(() -> original.call());
 	}
@@ -98,14 +102,11 @@ public abstract class ChatScreenMixin implements ChatTargetPanel.Host {
 		twinly$selector.displaying(() -> original.call(step));
 	}
 
-	@WrapWithCondition(method = {"init()V", "onEdited"}, at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/gui/components/CommandSuggestions;updateCommandInfo()V"))
-	private boolean twinly$noCrossServerSuggestions(CommandSuggestions suggestions) {
-		if (twinly$selector.active()) return true;
-		// A background command must never be parsed or completed on the foreground server.
-		suggestions.setAllowSuggestions(false);
-		input.setSuggestion(null);
-		return false;
+	@ModifyExpressionValue(method = "init()V", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/player/LocalPlayer;chatAbilities()Lnet/minecraft/client/multiplayer/chat/ChatAbilities;"))
+	private ChatAbilities twinly$targetRestrictions(ChatAbilities original) {
+		var target = twinly$selector.target();
+		return target == null || target.isActive() ? original : target.player().chatAbilities();
 	}
 
 	@Inject(method = "handleComponentClicked", at = @At("HEAD"), cancellable = true)

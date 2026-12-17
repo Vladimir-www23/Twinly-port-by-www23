@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Local draft: neither the live menu nor its settings are touched until Save. */
 final class PaletteEditorModal implements HubModal {
-	private static final String[] KEYS = {"panel", "control", "hover", "accent", "highlight", "logo_start", "logo_end"};
+	private static final String[] KEYS = {"panel", "control", "hover", "accent", "highlight"};
 	private static final int BOX_H = 66;
 	private final HubScreen hub;
 	private final TwinlyConfig config = TwinlyConfig.get();
@@ -125,8 +125,8 @@ final class PaletteEditorModal implements HubModal {
 		float valNow = hub.dragging(shade) ? vertical(Gfx.mouseY(hub.ui)) : hsv[2];
 		boolean dragging = hub.dragging(hue) || hub.dragging(shade);
 		int preview = dragging ? withAlpha(selected, Color.HSBtoRGB(hueNow, satNow, valNow)) : colors[selected];
-		for (int i = 0; i < colors.length; i++) {
-			int row = y + 55 + i * 16;
+		for (int i = 0; i < KEYS.length; i++) {
+			int row = y + 56 + i * 23;
 			int lx = x + 13;
 			boolean active = selected == i;
 			boolean over = hub.hovered(lx, row, leftW, 15);
@@ -198,7 +198,7 @@ final class PaletteEditorModal implements HubModal {
 			Gfx.round(g, x + 3 + i * bar, y + 4, bar - 1, 11, 2, selected == idx ? preview : colors[idx]);
 		}
 		Gfx.circle(g, x + width - 9, y + 9, 4, selected == 4 ? preview : colors[4]);
-		int start = selected == 5 ? preview : colors[5], end = selected == 6 ? preview : colors[6];
+		int start = selected == 3 ? preview : colors[3], end = selected == 4 ? preview : colors[4];
 		for (int i = 0; i < width - 6; i++) {
 			Gfx.rect(g, x + 3 + i, y + 16, 1, 1.5f, ARGB.srgbLerp(i / (float) (width - 7), start, end));
 		}

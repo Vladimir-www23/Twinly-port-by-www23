@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.commands.Commands;
@@ -39,6 +40,7 @@ final class HubChatModals {
 		private String typed = "";
 		private final TwinlyScreen.TextField input = new TwinlyScreen.TextField(256, HubScreen::chatChar);
 		private final StyledChatLog history;
+		private ScreenRectangle mentionButton = ScreenRectangle.empty();
 		private final PercentControl.Slider chatScale;
 		private List<Suggestion> completions = List.of();
 		private @Nullable ClientPacketListener completionListener;
@@ -85,7 +87,7 @@ final class HubChatModals {
 
 		@Override
 		public void tick() {
-			if (completionListener != null && (session.closed || session.listener() != completionListener)) clearCompletions();
+			if (completionListener != null && (recipient.session() == null || session.listener() != completionListener)) clearCompletions();
 		}
 
 		private void clearCompletions() {
@@ -98,7 +100,8 @@ final class HubChatModals {
 
 		private void complete() {
 			ClientPacketListener listener = session.listener();
-			if (!input.value.startsWith("/") || listener == null || recipient.session() == null || SessionChat.sensitive(input.value)) return;
+			if (!input.value.startsWith("/") || listener == null || recipient.session() == null
+					|| !session.player().chatAbilities().canSendCommands() || !SessionChat.maySuggest(input.value)) return;
 			if (completionListener == listener) {
 				if (completionPending) return;
 				if (!completions.isEmpty()) {
@@ -119,9 +122,9 @@ final class HubChatModals {
 					var dispatcher = listener.getCommands();
 					var parsed = dispatcher.parse(reader, listener.getSuggestionsProvider());
 					dispatcher.getCompletionSuggestions(parsed).orTimeout(5, TimeUnit.SECONDS).whenComplete((result, error) -> hub.mc().execute(() -> {
-						if (generation != completionGeneration || session.closed || session.listener() != listener || !input.value.equals(text)) return;
+						if (generation != completionGeneration || recipient.session() == null || session.listener() != listener || !input.value.equals(text)) return;
 						completionPending = false;
-						completions = error == null && result != null ? result.getList().stream()
+						completions = error == null && result != null ? SessionChat.forCursor(result, text.length()).getList().stream()
 							.filter(suggestion -> suggestion.apply(text).length() <= input.maxLength).toList() : List.of();
 						completionEmpty = completions.isEmpty();
 						if (!completionEmpty) selectCompletion(0);
@@ -135,7 +138,7 @@ final class HubChatModals {
 		}
 
 		private void selectCompletion(int index) {
-			if (index >= completions.size() || session.listener() != completionListener) return;
+			if (index >= completions.size() || recipient.session() == null || session.listener() != completionListener) return;
 			completionIndex = index;
 			input.value = completions.get(index).apply(completionInput);
 		}
@@ -180,6 +183,12 @@ final class HubChatModals {
 		boolean click(MouseButtonEvent event) {
 			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || hub.dragging(chatScale)
 					|| hub.mc().gui.screen() != hub || !hub.isModal(this) || SessionManager.inBackground()) return false;
+			// The floating control is above the log. A click must never activate a link or command underneath.
+			if (mentionButton.containsPoint((int) event.x(), (int) event.y())) {
+				history.nextMention(session);
+				hub.focus(input);
+				return true;
+			}
 			var hit = history.find(event);
 			if (hit == null) return false;
 			var style = hit.style();
@@ -236,23 +245,31 @@ final class HubChatModals {
 				HubScreen.captionRight(g, label, left - 6, y + 18);
 				left -= labelWidth + 6;
 			}
-			if (session.unreadChat > 0) {
-				String count = String.valueOf(session.unreadChat);
-				int labelW = (int) Math.ceil(Gfx.width(count, Gfx.S, 8));
-				left -= 30 + labelW;
-				boolean over = hub.hovered(left, y + 7, labelW + 24, 22);
-				Gfx.circle(g, left + 10, y + 18, 10, over ? Theme.ACCENT_HI : Theme.ACCENT);
-				Gfx.textCenter(g, "@", Gfx.S, 10, left + 10, y + 18, 0xFFFFFFFF);
-				Gfx.textMid(g, count, Gfx.S, 8, left + 23, y + 18, Theme.TEXT);
-				if (over) hub.tooltip(L10n.t("twinly.chat.next_mention"));
-				hub.hit(left, y + 7, labelW + 24, 22, () -> {
-					history.nextMention(session);
-					hub.focus(input);
-				});
-			}
 			String title = L10n.t("twinly.chat.title", session.name());
 			hub.modalHeader(g, x, y, w, Gfx.ellipsize(title, Gfx.S, 10, Math.max(1, left - x - 24)));
 			chatScale.draw(g, right, y + 18, track, TwinlyConfig.get().chatScalePercent);
+		}
+
+		ScreenRectangle mentionButton() { return mentionButton; }
+
+		private void mentions(GuiGraphicsExtractor g, int right, int bottom) {
+			if (session.unreadChat == 0) {
+				mentionButton = ScreenRectangle.empty();
+				return;
+			}
+			String count = String.valueOf(session.unreadChat);
+			int badge = Math.max(14, (int) Math.ceil(Gfx.width(count, Gfx.S, 7)) + 6);
+			int x = right - badge - 6, y = bottom - 20;
+			var bounds = new ScreenRectangle(x - 14, y - 14, 18 + badge, 32);
+			mentionButton = bounds.transformMaxBounds(g.pose());
+			boolean over = hub.hovered(bounds.left(), bounds.top(), bounds.width(), bounds.height());
+			if (over) hub.tooltip(L10n.t("twinly.chat.next_mention"));
+			Gfx.circle(g, x, y, 14, Theme.FIELD);
+			Gfx.circle(g, x, y, 13, over ? Theme.CONTROL_HOVER : Theme.CONTROL);
+			Gfx.textCenter(g, "@", Gfx.S, 13, x, y - 1, Theme.TEXT);
+			Gfx.round(g, x + 2, y + 2, badge + 2, 16, 8, Theme.FIELD);
+			Gfx.round(g, x + 3, y + 3, badge, 14, 7, Theme.ACCENT);
+			Gfx.textCenter(g, count, Gfx.S, 7, x + 3 + badge / 2f, y + 10, Theme.TEXT);
 		}
 
 		@Override
@@ -264,6 +281,7 @@ final class HubChatModals {
 			int visibleCompletions = showCompletions ? Math.min(Math.min(4, completions.size()), Math.max(0, (bottom - top - 30) / 14)) : 0;
 			if (showCompletions) bottom -= 12 + visibleCompletions * 14;
 			history.draw(g, session, ix, top, iw, bottom - top);
+			mentions(g, ix + iw, bottom);
 			if (showCompletions) {
 				String hint = L10n.t(completionPending ? "twinly.chat.completion_wait" : completionEmpty ? "twinly.chat.completion_empty" : "twinly.chat.completion_hint");
 				HubScreen.caption(g, hint, ix, bottom + 6);
@@ -369,7 +387,7 @@ final class HubChatModals {
 				Gfx.round(g, ix, ry, iw, 20, 5, ARGB.multiplyAlpha(0x12FFFFFF, t));
 				hub.checkbox(g, "bc" + s.id, ix + 6, ry + 5, on);
 				Faces.draw(g, Faces.skin(s), ix + 22, ry + 3, 14);
-				HubScreen.nameAndAddress(g, s.name(), Gfx.R, s.serverAddress(), ix + 42, ix + iw - 8, ry + 10);
+				HubScreen.nameAndAddress(g, s.name(), Gfx.R, SessionLabel.destination(s), ix + 42, ix + iw - 8, ry + 10);
 				hub.hit(ix, ry, iw, 20, () -> {
 					if (!skipped.remove(s)) skipped.add(s);
 				});

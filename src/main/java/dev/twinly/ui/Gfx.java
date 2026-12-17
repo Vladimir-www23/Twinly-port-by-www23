@@ -47,7 +47,9 @@ public final class Gfx {
 	public static final Face S = Face.SEMIBOLD;
 	/** Inter cap height in em. */
 	private static final float CAP = 0.727f;
-	private static final Map<String, FontDescription> FONTS = new HashMap<>();
+	// Cache only immutable resource IDs + styles, never user text, glyphs or widths.
+	// Indexed by face, atlas zoom (1..6) and bundled size (up to 13).
+	private static final Style[][][] FONT_STYLES = new Style[Face.values().length][6][14];
 	private static final Map<Integer, Identifier> DISCS = new HashMap<>();
 	private static final Map<Integer, Identifier> SHADOWS = new HashMap<>();
 
@@ -109,10 +111,13 @@ public final class Gfx {
 	}
 
 	private static UiScale hudLimits(boolean preview) {
+		return hudLimits(Hud.currentLayout(preview));
+	}
+
+	private static UiScale hudLimits(HudLayout layout) {
 		Window window = Minecraft.getInstance().getWindow();
-		int[] size = Hud.size(preview);
-		UiScale range = UiScale.accounts(window.getWidth(), window.getHeight(), size[0], size[1], screenScale());
-		return OverlaySpace.fit(range, window.getHeight(), mcScale(), size[1] + 12);
+		UiScale range = UiScale.accounts(window.getWidth(), window.getHeight(), layout.width(), layout.height(), screenScale());
+		return OverlaySpace.fit(range, window.getHeight(), mcScale(), layout.height() + 12);
 	}
 
 	static float hubScale() {
@@ -123,12 +128,20 @@ public final class Gfx {
 		return notificationLimits().pixels(scaleConfig().notificationScalePercent);
 	}
 
+	static float bannerScale() {
+		return notificationLimits().pixels(scaleConfig().bannerScalePercent);
+	}
+
 	public static float hudScale() {
 		return hudScale(true);
 	}
 
 	static float hudScale(boolean preview) {
 		return hudLimits(preview).pixels(hudScalePercent());
+	}
+
+	static float hudScale(HudLayout layout) {
+		return hudLimits(layout).pixels(hudScalePercent());
 	}
 
 	static int hudScalePercent() {
@@ -200,33 +213,44 @@ public final class Gfx {
 		return Minecraft.getInstance().font;
 	}
 
-	private static FontDescription fontId(String key) {
-		return FONTS.computeIfAbsent(key, k -> new FontDescription.Resource(Identifier.fromNamespaceAndPath("twinly", k)));
+	private static Style fontStyle(Face face, int size) {
+		int zoom = Math.min(6, scale());
+		Style[] styles = FONT_STYLES[face.ordinal()][zoom - 1];
+		boolean bundled = size >= 0 && size < styles.length;
+		if (bundled && styles[size] != null) return styles[size];
+		Identifier id = Identifier.fromNamespaceAndPath("twinly", face.key + size + "_" + zoom);
+		Style style = Style.EMPTY.withFont(new FontDescription.Resource(id));
+		if (bundled) styles[size] = style;
+		return style;
 	}
 
 	/** Sizes: 7, 8, 10, 13. */
 	public static FontDescription font(Face face, int size) {
-		return fontId(face.key + size + "_" + Math.min(6, scale()));
+		return fontStyle(face, size).getFont();
 	}
 
 	public static Component text(String s, Face face, int size) {
-		FontDescription f = font(face, size);
-		if (s.codePoints().allMatch(InterCoverage::contains)) return Component.literal(s).withStyle(st -> st.withFont(f));
-		MutableComponent result = Component.empty();
+		return styledText(s, fontStyle(face, size));
+	}
+
+	/** Build a single literal for Inter-only labels; split fallback runs in the same pass. */
+	static Component styledText(String s, Style font) {
+		MutableComponent runs = null;
+		boolean custom = true;
 		int start = 0;
-		while (start < s.length()) {
-			int cp = s.codePointAt(start);
-			boolean custom = InterCoverage.contains(cp);
-			int end = start + Character.charCount(cp);
-			while (end < s.length() && InterCoverage.contains(s.codePointAt(end)) == custom) {
-				end += Character.charCount(s.codePointAt(end));
+		for (int i = 0; i < s.length(); ) {
+			int cp = s.codePointAt(i);
+			boolean supported = InterCoverage.contains(cp);
+			if (supported != custom) {
+				if (runs == null) runs = Component.empty();
+				if (start < i) runs.append(Component.literal(s.substring(start, i)).setStyle(custom ? font : Style.EMPTY));
+				start = i;
+				custom = supported;
 			}
-			MutableComponent part = Component.literal(s.substring(start, end));
-			if (custom) part.withStyle(st -> st.withFont(f));
-			result.append(part);
-			start = end;
+			i += Character.charCount(cp);
 		}
-		return result;
+		MutableComponent tail = Component.literal(s.substring(start)).setStyle(custom ? font : Style.EMPTY);
+		return runs == null ? tail : runs.append(tail);
 	}
 
 	public static float width(String s, Face face, int size) {
@@ -334,8 +358,7 @@ public final class Gfx {
 	/** Codicon centred on (cx, cy). Sizes: 8, 10, 12. */
 	public static void icon(GuiGraphicsExtractor g, int codepoint, int size, float cx, float cy, int color) {
 		if (ARGB.alpha(color) < 4) return;
-		FontDescription f = font(Face.CODICON, size);
-		Component c = Component.literal(Character.toString(codepoint)).withStyle(st -> st.withFont(f));
+		Component c = Component.literal(Character.toString(codepoint)).setStyle(fontStyle(Face.CODICON, size));
 		baseline(g, c, Face.CODICON, size, cx - size / 2f, cy + size / 2f, color);
 	}
 

@@ -78,8 +78,8 @@ final class SessionPingCheck {
 			check(report.contains("rtt_samples=2") && !report.contains("77889900112233"), "echo keys and pre-consent RTT not exported");
 			check(report.contains(",PING_STATUS,0,0,11,FOREGROUND") && report.contains(",PING_SENT,0,2,11,BACKGROUND"),
 				"unknown sample and role at send");
-			check(report.lines().anyMatch(s -> s.contains(",PING_RTT,") && s.endsWith(",2,11,BACKGROUND"))
-				&& report.lines().anyMatch(s -> s.contains(",PING_ABS_DELTA,") && s.endsWith(",3,11,FOREGROUND")),
+			check(report.lines().anyMatch(s -> s.contains(",PING_RTT,") && s.contains(",2,11,BACKGROUND,"))
+				&& report.lines().anyMatch(s -> s.contains(",PING_ABS_DELTA,") && s.contains(",3,11,FOREGROUND,")),
 				"matched RTT and adjacent delta after opt-in");
 			check(report.lines().filter(s -> s.contains(",PING_ABS_DELTA,")).count() == 1,
 				"no derivative from a pre-opt-in sample");

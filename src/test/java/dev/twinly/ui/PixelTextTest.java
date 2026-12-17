@@ -6,6 +6,8 @@ import com.mojang.blaze3d.font.UnbakedGlyph;
 import dev.twinly.UiScale;
 import java.lang.reflect.Proxy;
 import net.minecraft.client.gui.font.glyphs.BakedGlyph;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 
@@ -15,6 +17,7 @@ public final class PixelTextTest {
 		String sample = "\u0410\u043a\u043a\u0430\u0443\u043d\u0442\u044b \u0401\u0436 \u0439\u0429\u0446\u0443\u0434\u0424 / Twinly 1.4.0";
 		if (!sample.codePoints().allMatch(InterCoverage::contains) || InterCoverage.contains(0x4e00))
 			throw new AssertionError("Cyrillic and fallback runs");
+		checkRuns(sample);
 		checkRaster(sample);
 		int checked = 0;
 		for (int[] screen : new int[][] { { 854, 480, 2 }, { 1365, 767, 3 }, { 1920, 1080, 3 },
@@ -38,6 +41,24 @@ public final class PixelTextTest {
 			}
 		}
 		System.out.println("PixelText: " + checked + " transformed positions; Cyrillic and fallback passed.");
+	}
+
+	private static void checkRuns(String sample) {
+		var font = Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("twinly", "r7_1")));
+		String custom = sample + Character.toString(0x1f850);
+		String fallback = Character.toString(0x1f431) + "\u4e00";
+		for (String label : new String[] {"", custom}) {
+			var plain = Gfx.styledText(label, font);
+			if (!plain.getSiblings().isEmpty() || !plain.getStyle().equals(font) || !plain.getString().equals(label)
+					|| plain == Gfx.styledText(label, font)) throw new AssertionError("Unexpected or shared literal");
+		}
+		String mixed = fallback + custom + fallback;
+		var text = Gfx.styledText(mixed, font);
+		var parts = text.getSiblings();
+		if (!text.getString().equals(mixed) || parts.size() != 3 || !parts.get(0).getStyle().isEmpty()
+				|| !parts.get(1).getStyle().equals(font) || !parts.get(1).getString().equals(custom)
+				|| !parts.get(2).getStyle().isEmpty()) throw new AssertionError("Fallback split or style mismatch");
+		if (InterCoverage.contains(-1) || InterCoverage.contains(0x110000)) throw new AssertionError("Invalid code point");
 	}
 
 	// Use the same loader as the client, but intercept the emitted glyphs before the GPU upload.

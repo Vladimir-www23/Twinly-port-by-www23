@@ -1,5 +1,7 @@
 package dev.twinly.session;
 
+import com.mojang.brigadier.context.StringRange;
+import com.mojang.brigadier.suggestion.Suggestions;
 import dev.twinly.TwinlyClient;
 import dev.twinly.TwinlyConfig;
 import dev.twinly.compat.ChatPatchesCompat;
@@ -157,6 +159,20 @@ public final class SessionChat {
 
 	public static boolean sensitive(String text) {
 		return ChatPrivacy.sensitive(text);
+	}
+
+	public static boolean maySuggest(String text) {
+		return ChatPrivacy.maySuggest(text);
+	}
+
+	/** A delayed reply can describe a longer, retired command. Never apply that range to a new edit. */
+	public static Suggestions forCursor(Suggestions reply, int cursor) {
+		for (var entry : reply.getList()) {
+			var range = entry.getRange();
+			if (range.getStart() < 0 || range.getStart() > range.getEnd() || range.getEnd() > cursor)
+				return new Suggestions(StringRange.at(cursor), List.of());
+		}
+		return reply;
 	}
 
 	public static @Nullable Session owner(ChatComponent chat) {

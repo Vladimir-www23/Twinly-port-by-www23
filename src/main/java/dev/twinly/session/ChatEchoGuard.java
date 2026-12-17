@@ -32,9 +32,11 @@ final class ChatEchoGuard {
 	private long mask;
 
 	boolean observe(String command, long now) {
-		if (!ChatPrivacy.credentials("/" + command)) return false;
+		int start = ChatPrivacy.credentialStart(command);
+		if (start < 0) return false;
 		expire(now);
-		String[] parts = command.strip().split("\\s+", MAX_ARGUMENTS + 2);
+		// Guard the credential arguments only, not common words such as "as" and "run".
+		String[] parts = command.substring(start).strip().split("\\s+", MAX_ARGUMENTS + 2);
 		if (parts.length < 2) return false;
 		if (salt == null) {
 			salt = new byte[32];

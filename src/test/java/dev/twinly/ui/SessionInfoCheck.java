@@ -24,7 +24,21 @@ public final class SessionInfoCheck {
 		check(SessionLabel.address("[2001:db8::1]:25565").equals("2001:db8::1"), "no decorative brackets");
 		check(SessionLabel.address("2001:db8::1").equals("2001:db8::1"), "bare IPv6 stays intact");
 		check(Gfx.pingLabel(-1).equals("—"), "unknown or expired RTT is not a latency value");
+		for (int playWidth = 0; playWidth <= 72; playWidth++) {
+			int column = HubSessionsTab.trailingWidth(playWidth);
+			check(column >= Gfx.SIGNAL_WIDTH + 50, "reserve ping and bars");
+			check(column >= 38 + (playWidth == 0 ? 18 : playWidth + 6), "reserve actions");
+			check(column < Gfx.SIGNAL_WIDTH + 50 + 56, "share space, not adjacent columns");
+		}
 		Gson gson = new Gson();
+		TwinlyConfig damaged = gson.fromJson("{\"switchModifier\":null,\"chatScalePercent\":81}", TwinlyConfig.class);
+		damaged.normalizeSwitchModifier();
+		check("ALT".equals(damaged.switchModifier) && damaged.chatScalePercent == 81, "null modifier resets only the shortcut");
+		for (String key : java.util.List.of("ALT", "CTRL", "SHIFT", "OFF", "UNKNOWN")) {
+			damaged.switchModifier = key;
+			damaged.normalizeSwitchModifier();
+			check((key.equals("UNKNOWN") ? "ALT" : key).equals(damaged.switchModifier), "modifier " + key);
+		}
 		TwinlyConfig old = gson.fromJson("{\"hubScalePercent\":125}", TwinlyConfig.class);
 		check(old.hubScalePercent == 125, "earlier config");
 		check(old.sessionTooltip.contains("CPU") && old.sessionDetails.contains("CHUNKS"), "default fields");

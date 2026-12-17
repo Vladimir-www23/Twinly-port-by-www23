@@ -17,6 +17,12 @@ public final class PaletteCheck {
 		library.load(c);
 		check(c.palette == Theme.Palette.PINK && Theme.PANEL == Theme.Palette.PINK.panel, "old palette");
 		check(library.all().size() == 6 && library.all().stream().allMatch(library::visible), "six defaults");
+		for (var preset : library.all()) {
+			library.select(c, preset);
+			check(Theme.ACCENT == preset.accent() && SessionLabel.color() == preset.highlight(), "stock accent " + preset.id());
+		}
+		Theme.select(Theme.Palette.PINK);
+		c.palette = Theme.Palette.PINK;
 		var pink = library.current(c);
 		int[] colors = pink.colors().clone();
 		colors[3] = 0x00567B15;
@@ -27,7 +33,16 @@ public final class PaletteCheck {
 		colors[3] = 0;
 		check(library.all().size() == 7 && !library.visible(pink) && library.visible(saved), "hide versus delete");
 		check(saved.name().equals("Mint") && library.duplicate("mint", null), "trim and compare");
-		check(Theme.ACCENT == 0xFF567B15 && Theme.logoStart == 0xFF31AB71 && Theme.logoEnd == 0xFF00CAFE, "theme and logo");
+		check(Theme.ACCENT == 0xFF567B15 && SessionLabel.color() == Theme.ACCENT_HI, "custom highlight");
+		check(saved.colors()[5] == Theme.ACCENT && saved.colors()[6] == Theme.ACCENT_HI, "legacy slots follow theme");
+		int[] unreadable = saved.colors().clone();
+		unreadable[0] = unreadable[4] = 0xFF000000;
+		Theme.select(unreadable);
+		check(SessionLabel.color() == 0xFFFFFFFF, "dark label and panel");
+		unreadable[0] = unreadable[4] = 0xFFFFFFFF;
+		Theme.select(unreadable);
+		check(SessionLabel.color() == 0xFF000000, "light label and panel");
+		library.select(c, saved);
 		check(pink.colors()[3] == Theme.Palette.PINK.accent && c.palette == Theme.Palette.PINK, "stock unmodified");
 		String json = gson.toJson(c);
 		TwinlyConfig copy = gson.fromJson(json, TwinlyConfig.class);

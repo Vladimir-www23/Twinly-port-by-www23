@@ -26,7 +26,10 @@ import org.jspecify.annotations.Nullable;
 
 /** A chat-only view. Selecting a row never changes the active session, camera, world or voice connection. */
 public final class ChatTargetPanel {
-	public interface Host { ChatTargetPanel twinly$panel(); }
+	public interface Host {
+		ChatTargetPanel twinly$panel();
+		boolean twinly$editing(EditBox field);
+	}
 	private record Row(int x, int y, int w, int h, ChatRecipient recipient) {
 		boolean hit(double mx, double my) { return x <= mx && mx < x + w && y <= my && my < y + h; }
 	}
@@ -40,8 +43,6 @@ public final class ChatTargetPanel {
 	private boolean opened;
 	private float ratio;
 	private int start;
-
-	static void forgetDrafts() { drafts.clear(); }
 
 	public static boolean visible() {
 		return TwinlyConfig.get().showChatAccounts && SessionManager.active() != null
@@ -207,12 +208,13 @@ public final class ChatTargetPanel {
 		rows.clear();
 		if (!visible() || !managed()) return;
 		var mc = Minecraft.getInstance();
-		float scale = Gfx.hudScale(false);
+		HudLayout layout = Hud.currentLayout(false);
+		float scale = Gfx.hudScale(layout);
 		ratio = mc.getWindow().getGuiScale() / scale;
 		int previous = Gfx.beginWidget(g, scale);
 		try {
 			int sw = Gfx.uiWidth(scale), sh = Gfx.uiHeight(scale);
-			var bounds = Hud.bounds(sw, sh, false);
+			var bounds = Hud.bounds(sw, sh, layout);
 			int live = SessionManager.liveCount();
 			int n = Math.min(HudLayout.LIMIT, live);
 			start = Math.clamp(start, 0, Math.max(0, live - n));
@@ -250,11 +252,14 @@ public final class ChatTargetPanel {
 				float labelW = Gfx.width(badge, Gfx.S, 7);
 				Gfx.textRight(g, badge, Gfx.S, 7, left + w - 7, mid, Theme.TEXT_DIM);
 				float available = w - 33 - labelW;
-				String name = s.name(), where = s.serverAddress();
-				if (h < 21) name += " · " + where;
-				Gfx.textMid(g, Gfx.ellipsize(name, Gfx.S, 7, available), Gfx.S, 7, left + 22, h < 21 ? mid : mid - 5,
-					selected ? Theme.ACCENT_HI : Theme.TEXT);
-				if (h >= 21) Gfx.textMid(g, Gfx.ellipsize(where, Gfx.R, 7, available), Gfx.R, 7, left + 22, mid + 5, Theme.TEXT_DIM);
+				String name = s.name(), where = SessionLabel.destination(s);
+				if (h < 21) {
+					HubScreen.nameAndAddress(g, name, Gfx.S, where, left + 22, left + 22 + (int) available, mid);
+				} else {
+					Gfx.textMid(g, Gfx.ellipsize(name, Gfx.S, 7, available), Gfx.S, 7, left + 22, mid - 5,
+						selected ? Theme.ACCENT_HI : Theme.TEXT);
+					Gfx.textMid(g, SessionLabel.fit(where, available), Gfx.S, 7, left + 22, mid + 5, SessionLabel.color());
+				}
 			}
 		} finally {
 			Gfx.endWidget(g, previous);

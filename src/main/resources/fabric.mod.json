@@ -2,8 +2,8 @@
 	"schemaVersion": 1,
 	"id": "twinly",
 	"version": "${version}",
-	"name": "twinly by www23",
-	"description": "Модифицированный порт Twinly на 26.3 Fabric от www23",
+	"name": "Twinly",
+	"description": "Переключение между аккаунтами и фоновые сессии в одном клиенте Minecraft 26.3 (Fabric).",
 	"authors": ["www23"],
 	"contact": {
 		"sources": "https://github.com/Vladimir-www23/Twinly-port-by-www23",

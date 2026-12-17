@@ -1,5 +1,7 @@
 package dev.twinly.ui;
 
+import java.util.BitSet;
+
 /** Shared Unicode coverage of the bundled regular and semibold Inter fonts. */
 final class InterCoverage {
 	private static final int[] RANGES = {
@@ -35,16 +37,15 @@ final class InterCoverage {
 		0x1f12f, 0x1f149, 0x1f16a, 0x1f16b, 0x1f850, 0x1f850, 0x1f852, 0x1f852
 	};
 
+	// O(1) coverage in the text extraction loop. The packed table is under 16 KiB.
+	private static final BitSet GLYPHS = new BitSet(RANGES[RANGES.length - 1] + 1);
+	static {
+		for (int i = 0; i < RANGES.length; i += 2) GLYPHS.set(RANGES[i], RANGES[i + 1] + 1);
+	}
+
 	private InterCoverage() {}
 
 	static boolean contains(int codePoint) {
-		int low = 0, high = RANGES.length / 2 - 1;
-		while (low <= high) {
-			int middle = (low + high) >>> 1;
-			if (codePoint < RANGES[middle * 2]) high = middle - 1;
-			else if (codePoint > RANGES[middle * 2 + 1]) low = middle + 1;
-			else return true;
-		}
-		return false;
+		return codePoint >= 0 && GLYPHS.get(codePoint);
 	}
 }

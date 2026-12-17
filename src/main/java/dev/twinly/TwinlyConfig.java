@@ -67,18 +67,64 @@ public final class TwinlyConfig {
 	public HudAlignment notificationAlignment = HudAlignment.LEFT;
 	public int notificationSeconds = 5;
 
+	/** The brief account switch notice is not the notification stack or the accounts panel. */
+	public enum BannerStyle { PILL, CARD, CIRCLE }
+	public BannerStyle bannerStyle = BannerStyle.PILL;
+	public float bannerX = 0.5f, bannerY;
+	public int bannerScalePercent = -1;
+
+	private void normalizeBannerScale() {
+		// Copy the previous size once, after any legacy scale conversion. Keep future edits separate.
+		bannerScalePercent = UiScale.clamp(bannerScalePercent == -1 ? notificationScalePercent : bannerScalePercent);
+	}
+
+	/** A non-finite coordinate must not make Gson reject the whole file on every future save. */
+	public void normalizeHudPosition() {
+		hudX = Float.isFinite(hudX) ? Math.clamp(hudX, 0f, 1f) : 0f;
+		hudY = Float.isFinite(hudY) ? Math.clamp(hudY, 0f, 1f) : 0f;
+	}
+
+	public void resetBannerPosition() {
+		bannerX = 0.5f;
+		bannerY = 0;
+	}
+
 	public void normalizeNotifications() {
 		notificationX = Float.isFinite(notificationX) ? Math.clamp(notificationX, 0f, 1f) : 1f;
 		notificationY = Float.isFinite(notificationY) ? Math.clamp(notificationY, 0f, 1f) : 1f;
 		notificationSeconds = Math.clamp(notificationSeconds, 1, 30);
 		if (notificationAlignment == null) notificationAlignment = HudAlignment.LEFT;
+		if (notificationAlignment == HudAlignment.JUSTIFIED_LEFT) notificationAlignment = HudAlignment.JUSTIFIED;
+		bannerX = Float.isFinite(bannerX) ? Math.clamp(bannerX, 0f, 1f) : 0.5f;
+		bannerY = Float.isFinite(bannerY) ? Math.clamp(bannerY, 0f, 1f) : 0f;
+		if (bannerStyle == null) bannerStyle = BannerStyle.PILL;
+		if (!needsScaleMigration()) normalizeBannerScale();
 	}
 
 	public void resetNotificationPosition() {
 		notificationX = notificationY = 1f;
 	}
 
-	public enum HudAlignment { LEFT, RIGHT, CENTER, JUSTIFIED }
+	/** JUSTIFIED keeps the existing right-edge data layout and its saved key. */
+	public enum HudAlignment {
+		LEFT, RIGHT, CENTER, JUSTIFIED, JUSTIFIED_LEFT;
+
+		public boolean justified() {
+			return this == JUSTIFIED || this == JUSTIFIED_LEFT;
+		}
+
+		public boolean fitsContent() {
+			return this == LEFT || this == RIGHT;
+		}
+
+		public boolean mirrored() {
+			return this == RIGHT || this == JUSTIFIED_LEFT;
+		}
+
+		public int pickerIndex() {
+			return justified() ? JUSTIFIED.ordinal() : ordinal();
+		}
+	}
 
 	public int[] pingThresholds() {
 		return hudPingThresholdsMs.clone();
@@ -121,14 +167,18 @@ public final class TwinlyConfig {
 		}
 		instance.chatScalePercent = UiScale.clamp(instance.chatScalePercent);
 		instance.normalizeNotifications();
-		instance.hudX = Math.max(0, Math.min(instance.hudX, 1));
-		instance.hudY = Math.max(0, Math.min(instance.hudY, 1));
+		instance.normalizeHudPosition();
 		if (!PingThresholds.valid(instance.hudPingThresholdsMs)) instance.hudPingThresholdsMs = PingThresholds.defaults();
 		if (instance.hudAlignment == null) instance.hudAlignment = HudAlignment.JUSTIFIED;
 		if (instance.menuPalettes == null) instance.menuPalettes = new MenuPalettes();
 		instance.menuPalettes.load(instance);
-		if (!java.util.List.of("ALT", "CTRL", "SHIFT", "OFF").contains(instance.switchModifier)) instance.switchModifier = "ALT";
+		instance.normalizeSwitchModifier();
 		save();
+	}
+
+	/** Gson preserves an explicit null even when the field has a default. */
+	public void normalizeSwitchModifier() {
+		if (switchModifier == null || !java.util.List.of("ALT", "CTRL", "SHIFT", "OFF").contains(switchModifier)) switchModifier = "ALT";
 	}
 
 	public boolean needsScaleMigration() {
@@ -140,6 +190,7 @@ public final class TwinlyConfig {
 		if (!needsScaleMigration()) return;
 		hubScalePercent = menu.legacyInterface(hubScalePercent, guiScale);
 		notificationScalePercent = notifications.legacyInterface(notificationScalePercent, guiScale);
+		normalizeBannerScale();
 		int panel = hudScalePercent < 0 && hudScale != null && hudScale > 0
 			? hud.percent(hudScale)
 			: hud.legacyHud(hudScalePercent < 0 ? 100 : hudScalePercent, guiScale);

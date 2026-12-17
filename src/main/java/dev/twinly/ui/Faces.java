@@ -14,7 +14,7 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.world.entity.player.PlayerSkin;
 
-/** Player heads for accounts and sessions; skins load lazily and are cached per UUID. */
+/** A profile lookup is only for a saved account without a session. Never cache a live skin by UUID. */
 public final class Faces {
 	private static final Map<UUID, Supplier<PlayerSkin>> LOOKUPS = new HashMap<>();
 
@@ -33,12 +33,22 @@ public final class Faces {
 	}
 
 	public static PlayerSkin skin(Session s) {
-		ClientPacketListener l = s.listener();
-		if (l != null && Minecraft.getInstance().player != null) {
-			PlayerInfo info = l.getPlayerInfo(s.user.getProfileId());
-			if (info != null) return info.getSkin();
+		ClientPacketListener listener = s.listener();
+		var player = s.player();
+		if (listener == null || player == null || player.connection != listener) {
+			return DefaultPlayerSkin.get(s.user.getProfileId());
 		}
-		return skin(s.user.getProfileId(), s.name());
+		// A server may assign a different UUID or skin from the launcher profile. For the
+		// displayed entity, use the same skin that Minecraft renders (including overrides).
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == player && mc.getConnection() == listener) return player.getSkin();
+
+		// AbstractClientPlayer.getSkin() can lazily read the *foreground* connection. A
+		// parked entity must resolve only against its own live tab-list entry, even when
+		// both servers have the same account. Re-read after texture downloads or updates.
+		UUID id = player.getUUID();
+		PlayerInfo info = listener.getPlayerInfo(id);
+		return info != null ? info.getSkin() : DefaultPlayerSkin.get(id);
 	}
 
 	public static void draw(GuiGraphicsExtractor g, PlayerSkin skin, int x, int y, int size) {

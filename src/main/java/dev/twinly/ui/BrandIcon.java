@@ -29,9 +29,9 @@ public final class BrandIcon {
 	}
 
 	private static void draw(GuiGraphicsExtractor graphics, int x, int y, int size, int trim) {
-		if (texture == null || currentStart != Theme.logoStart || currentEnd != Theme.logoEnd) {
-			currentStart = Theme.logoStart;
-			currentEnd = Theme.logoEnd;
+		if (texture == null || currentStart != Theme.ACCENT || currentEnd != Theme.ACCENT_HI) {
+			currentStart = Theme.ACCENT;
+			currentEnd = Theme.ACCENT_HI;
 			texture = createTexture(currentStart, currentEnd);
 		}
 		graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, trim, trim,

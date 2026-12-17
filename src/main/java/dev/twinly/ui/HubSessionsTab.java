@@ -122,6 +122,12 @@ final class HubSessionsTab {
 		hub.footer(g, L10n.t("twinly.sessions.footer", hint, hub.hubKey()), cx, cw, footerY);
 	}
 
+	static int trailingWidth(int playWidth) {
+		int ping = 38 + 4 + Gfx.SIGNAL_WIDTH + 8;
+		int actions = 20 + 18 + (playWidth > 0 ? playWidth + 6 : 18);
+		return Math.max(ping, actions);
+	}
+
 	private void drawRow(GuiGraphicsExtractor g, Session s, int number, int x, int y, int w, boolean wide, float nameX, float pingR, int rowHeight) {
 		boolean active = s.isActive();
 		Session.Status st = s.status();
@@ -157,19 +163,20 @@ final class HubSessionsTab {
 		Faces.draw(g, Faces.skin(s), fx, fy, fs);
 		if (!online && !active) Gfx.rect(g, fx, fy, fs, fs, 0xA0121218);
 
-		// Unlike the optional HUD field, session ping never gives way to hover actions.
+		// One trailing column: actions replace the ping and its bars, not the server label.
+		String playLabel = playable ? L10n.t("twinly.btn.play") : "";
+		int playWidth = playable && wide ? hub.buttonWidth(playLabel) : 0;
+		if (playWidth > 72) playWidth = 0;
 		float right = pingR;
-		if (online) {
+		if (online && !hover) {
 			int ping = LanWorld.isHost(s) ? -1 : s.ping();
 			right -= Gfx.pingBars(g, right, mid + 3.5f, ping) + 4;
 			String p = Gfx.ellipsize(Gfx.pingLabel(ping), Gfx.R, 7, 38);
 			Gfx.textRight(g, p, Gfx.R, 7, right, mid, ping >= 0 ? Theme.TEXT_DIM : Theme.TEXT_MUTED);
-			right -= Gfx.width(p, Gfx.R, 7) + 8;
-		} else if (st != Session.Status.DISCONNECTED) {
+		} else if (!online && st != Session.Status.DISCONNECTED) {
 			Gfx.dots(g, right - 11, mid, Theme.WARN);
 			right -= 18;
 		}
-		float beforeActions = right;
 		int by = Math.round(mid) - 8;
 		Runnable chat = () -> hub.openModal(new HubChatModals.Chat(hub, s));
 		if (st == Session.Status.DISCONNECTED) {
@@ -207,11 +214,9 @@ final class HubSessionsTab {
 				right -= 18;
 			}
 			if (playable) {
-				String playLabel = L10n.t("twinly.btn.play");
-				int bw = hub.buttonWidth(playLabel);
-				if (wide && bw <= 72) {
-					hub.button(g, Math.round(right) - bw, by, bw, 16, playLabel, 0, TwinlyScreen.Style.PRIMARY, true, play);
-					right -= bw + 6;
+				if (playWidth > 0) {
+					hub.button(g, Math.round(right) - playWidth, by, playWidth, 16, playLabel, 0, TwinlyScreen.Style.PRIMARY, true, play);
+					right -= playWidth + 6;
 				} else {
 					hub.iconButton(g, Math.round(right) - 16, by, 16, Icon.PLAY, Theme.ACCENT_HI, Theme.TEXT, playLabel, play);
 					right -= 18;
@@ -219,10 +224,11 @@ final class HubSessionsTab {
 			}
 		}
 
-		// Reserve the hover controls up front so a mention button never slides away from the pointer.
+		// Reserve the larger of the two layouts on both frames so the address and
+		// clickable mention badge never slide under the pointer.
+		if (online) right = pingR - trailingWidth(playWidth);
 		float tx = fx + fs + 7;
-		float nameLimit = wide ? Math.min(w * 0.30f, beforeActions - tx - 160)
-			: Math.min(right, beforeActions - 56) - tx - 3;
+		float nameLimit = wide ? Math.min(w * 0.30f, right - tx - 96) : right - tx - 3;
 		boolean mentions = s.unreadChat > 0;
 		String badge = mentions ? "@" + s.unreadChat : active ? L10n.t("twinly.badge.active") : null;
 		float bw = badge == null ? 0 : Gfx.width(badge, Gfx.S, 7) + 8;
@@ -235,7 +241,7 @@ final class HubSessionsTab {
 		if (badge != null) {
 			float bx = end + 5;
 			boolean over = mentions && hover && hub.hovered(Math.round(bx), Math.round(nameY) - 5, Math.round(bw), 10);
-			Gfx.round(g, bx, nameY - 5, bw, 10, 3, over ? Theme.ACCENT : 0x335E52F2);
+			Gfx.round(g, bx, nameY - 5, bw, 10, 3, over ? Theme.ACCENT : Theme.ACCENT_SOFT);
 			Gfx.textMid(g, badge, Gfx.S, 7, bx + 4, nameY, over ? Theme.TEXT : Theme.ACCENT_HI);
 			end = bx + bw;
 			if (mentions) {
@@ -252,7 +258,7 @@ final class HubSessionsTab {
 			default -> s.statusMessage != null ? s.statusMessage.getString() : st.label() + "…";
 		};
 		line = line.replace('\n', ' ');
-		int color = online ? SessionLabel.COLOR : st == Session.Status.DISCONNECTED ? Theme.DANGER : Theme.WARN;
+		int color = online ? SessionLabel.color() : st == Session.Status.DISCONNECTED ? Theme.DANGER : Theme.WARN;
 		float start = wide ? end + 6 : tx;
 		float budget = Math.max(1, right - start - 3 - (pending ? 11 : 0));
 		float lineY = wide ? mid : mid + 5;

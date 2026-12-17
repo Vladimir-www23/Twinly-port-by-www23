@@ -41,7 +41,7 @@ public final class PcReportCheck {
 	private static void allowlist() {
 		var pc = PcSnapshot.gameOnly(GAME);
 		check(pc.lines().size() == Field.values().length + 1, "fixed number of fields");
-		check(pc.lines().getFirst().equals("schema=twinly.pc.v1"), "versioned sidecar");
+		check(pc.lines().getFirst().equals("# pc.schema=twinly.pc.v1"), "versioned CSV comment block");
 		check(pc.value(Field.GPU_MODEL).equals("NVIDIA GeForce RTX 4070 Ti SUPER"), "bounded model");
 		check(pc.value(Field.GPU_DRIVER).equals("NVIDIA 566.03"), "driver, not OpenGL version");
 		check(pc.value(Field.SOFTWARE_RENDERER).equals("false"), "known hardware renderer");
@@ -188,33 +188,44 @@ public final class PcReportCheck {
 			var shown = pc.snapshot(ticket);
 			check(shown != null && !Files.exists(tmp.resolve("logs")), "preview does not write files");
 			var with = pc.saveAsync(report, tmp, ticket).get(5, TimeUnit.SECONDS);
-			check(with.pc() != null && !with.pcFailed(), "explicit PC export");
-			String text = Files.readString(with.pc());
-			check(text.equals(String.join("\n", shown.lines()) + "\n"), "exact sidecar preview and newline");
-			check(with.pc().getFileName().toString().equals(with.csv().getFileName().toString().replace(".csv", ".pc.txt")), "matching stem");
+			check(with.includedPc(), "explicit PC export");
+			String text = Files.readString(with.csv());
+			check(text.contains(String.join("\n", shown.lines()) + "\n"), "exact PC block in the same file");
 			var rows = Files.readAllLines(with.csv());
-			check(rows.size() == report.lineCount(), "preview vs CSV length");
-			for (int i = 0; i < rows.size(); i++) check(rows.get(i).equals(report.line(i)), "preview vs CSV row");
-			check(!Files.readString(with.csv()).contains("NVIDIA") && !text.contains(tmp.toString()), "no metadata leakage");
+			check(rows.size() == report.lineCount(shown), "preview vs combined CSV length");
+			for (int i = 0; i < rows.size(); i++) check(rows.get(i).equals(report.line(i, shown)), "preview vs CSV row");
+			check(text.contains("# pc.gpu_model=NVIDIA") && !text.contains(tmp.toString()), "allowlisted metadata, no path");
 			var excluded = pc.save(report, tmp, 0);
-			check(excluded.pc() == null && pc.snapshot(ticket) == shown, "opt out for this export only");
+			check(!excluded.includedPc() && pc.snapshot(ticket) == shown, "opt out for this export only");
+			var plain = Files.readAllLines(excluded.csv());
+			check(plain.size() == report.lineCount() && plain.equals(rows.stream().filter(x -> !x.startsWith("# pc.")).toList()),
+				"same timing data with or without consent");
+			for (int i = 0; i < plain.size(); i++) check(plain.get(i).equals(report.line(i)), "preview vs plain CSV row");
+			check(plain.stream().noneMatch(x -> x.contains("NVIDIA") || x.contains("1920x1080") || x.contains("pc.")),
+				"no hardware when not selected");
 			pc.revoke();
 			pc.enable(() -> OTHER);
 			var stale = pc.save(report, tmp, ticket);
-			check(stale.pc() == null, "never replace approved data with another snapshot");
+			check(!stale.includedPc(), "never replace approved data with another snapshot");
 			pc.revoke();
 			var without = pc.save(report, tmp, ticket);
-			check(without.pc() == null && Files.readString(with.pc()).equals(text), "revoke does not change existing files");
-			check(Files.mismatch(with.csv(), excluded.csv()) == -1 && Files.mismatch(with.csv(), without.csv()) == -1,
-				"PC status cannot change the CSV bytes");
+			check(!without.includedPc() && Files.readString(with.csv()).equals(text), "revoke leaves completed files intact");
+			check(Files.mismatch(excluded.csv(), stale.csv()) == -1 && Files.mismatch(excluded.csv(), without.csv()) == -1,
+				"revoked and stale tickets save the original device-free selection");
+			for (int step = 1; step <= 3; step++) {
+				var checks = new AtomicInteger(step);
+				Path abandoned = report.write(tmp, shown, () -> checks.decrementAndGet() > 0);
+				check(abandoned == null, "revocation aborts before, during or immediately after publication");
+			}
 			try (var files = Files.list(with.csv().getParent())) {
-				check(files.count() == 5, "four CSVs, one sidecar, no residue");
+				var all = files.toList();
+				check(all.size() == 4 && all.stream().allMatch(f -> f.toString().endsWith(".csv")), "four exports, four CSVs, no residue");
 			}
 			try {
 				pc.save(report, Files.createFile(tmp.resolve("blocked")), 0);
 				throw new AssertionError("writing to a file should fail");
 			} catch (IOException expected) {
-				check(Files.readString(with.pc()).equals(text), "unavailable destination leaves existing exports alone");
+				check(Files.readString(with.csv()).equals(text), "unavailable destination leaves existing exports alone");
 			}
 		} finally {
 			pc.revoke();

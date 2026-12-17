@@ -3,6 +3,7 @@ package dev.twinly.ui;
 import dev.twinly.TwinlyConfig;
 import dev.twinly.L10n;
 import dev.twinly.session.Session;
+import dev.twinly.session.SessionManager;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -10,7 +11,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.ARGB;
 import org.jspecify.annotations.Nullable;
 
-/** Twinly toasts (movable and independently scaled) and the "switched to" pill at the top. */
+/** Regular Twinly toasts and the separate account switch notice. */
 public final class Notifications {
 	public enum Kind {
 		INFO(0, Icon.INFO), OK(Theme.OK, Icon.PASS), WARN(Theme.WARN, Icon.WARNING), DANGER(Theme.DANGER, Icon.ERROR);
@@ -53,7 +54,8 @@ public final class Notifications {
 	private record Note(Kind kind, String title, String text, long at, @Nullable String group, int count) {}
 
 	private static final List<Note> NOTES = new ArrayList<>();
-	private static @Nullable Session bannerSession;
+	// A switch immediately before disconnect must not pin the old world in memory.
+	private static int bannerSessionId;
 	private static long bannerAt;
 
 	private Notifications() {}
@@ -98,8 +100,8 @@ public final class Notifications {
 	}
 
 	public static void switched(Session s) {
-		bannerSession = s;
-		bannerAt = System.currentTimeMillis();
+		bannerSessionId = s.id;
+		bannerAt = System.nanoTime();
 	}
 
 	private record Card(Kind kind, String title, List<String> lines) {
@@ -173,8 +175,16 @@ public final class Notifications {
 			cards[i] = Card.of(n.kind, n.title, n.text);
 			total += cards[i].height() + NotificationLayout.GAP;
 		}
-		screenH = NotificationLayout.bottom(c, screenW, screenH, Gfx.unitsPerGamePixel(screenW));
+		float units = Gfx.unitsPerGamePixel(screenW);
+		screenH = NotificationLayout.bottom(c, screenW, screenH, units);
 		NotificationLayout box = NotificationLayout.at(c, screenW, screenH, cards[0].height());
+		if (Minecraft.getInstance().gui.screen() instanceof HubScreen hub) {
+			var button = hub.chatMention();
+			if (button != null && button.width() > 0) {
+				box = box.avoidButton(down, total, screenH, (int) (button.left() * units), (int) (button.top() * units),
+					(int) Math.ceil(button.right() * units), (int) Math.ceil(button.bottom() * units));
+			}
+		}
 		int y = box.firstY(down, total, screenH);
 		for (int i = 0; i < cards.length; i++) {
 			Card card = cards[i];
@@ -189,29 +199,23 @@ public final class Notifications {
 		}
 	}
 
-	public static void renderBanner(GuiGraphicsExtractor g, int screenW) {
-		Session s = bannerSession;
-		if (s == null) return;
-		long age = System.currentTimeMillis() - bannerAt;
-		if (age > 1800) {
-			bannerSession = null;
+	static void renderBanner(GuiGraphicsExtractor g) {
+		if (bannerSessionId == 0) return;
+		long age = (System.nanoTime() - bannerAt) / 1_000_000;
+		Session session = SessionManager.active();
+		if (age >= 1800 || session == null || session.closed || session.id != bannerSessionId) {
+			bannerSessionId = 0;
 			return;
 		}
+		if (Minecraft.getInstance().gui.screen() instanceof NotificationEditScreen) return;
 		float in = Anim.easeOutCubic(age / 260f);
-		float out = age > 1400 ? 1 - (age - 1400) / 400f : 1f;
-		float a = Math.max(0, Math.min(in, out));
-		String name = s.name();
-		String sub = Gfx.ellipsize(SessionLabel.destination(s), Gfx.R, 7,
-			screenW - 68 - Gfx.width(name, Gfx.S, 8));
-		float w = 30 + Gfx.width(name, Gfx.S, 8) + 10 + Gfx.width(sub, Gfx.R, 7) + 12;
-		float h = 22;
-		float x = Math.round(screenW / 2f - w / 2f);
-		int gs = Gfx.scale();
-		float y = 8 + Math.round((1 - in) * -8 * gs) / (float) gs;
-		Gfx.shadow(g, x, y, w, h, 11, 8, a);
-		Gfx.panel(g, x, y, w, h, 11, ARGB.multiplyAlpha(Theme.PANEL, a), ARGB.multiplyAlpha(Theme.ACCENT, a * 0.7f));
-		Faces.draw(g, Faces.skin(s), Math.round(x) + 7, Math.round(y) + 5, 12);
-		Gfx.textMid(g, name, Gfx.S, 8, x + 25, y + h / 2f, ARGB.multiplyAlpha(Theme.TEXT, a));
-		Gfx.textMid(g, sub, Gfx.R, 7, x + 25 + Gfx.width(name, Gfx.S, 8) + 8, y + h / 2f, ARGB.multiplyAlpha(Theme.TEXT_DIM, a));
+		float out = Math.min(1f, (1800 - age) / 400f);
+		float scale = Gfx.bannerScale();
+		Gfx.begin(g, scale);
+		try {
+			SwitchBanner.draw(g, Gfx.uiWidth(scale), Gfx.uiHeight(scale), session, in, Math.min(in, out));
+		} finally {
+			Gfx.end(g);
+		}
 	}
 }

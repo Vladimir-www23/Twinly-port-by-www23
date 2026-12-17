@@ -6,9 +6,11 @@ import dev.twinly.session.Session;
 
 /** Only for local display. Never resolve the hostname or derive it from the active connection. */
 final class SessionLabel {
-	static final int COLOR = 0xFFBCA8FF;
-
 	private SessionLabel() {}
+
+	static int color() {
+		return Theme.destination;
+	}
 
 	static boolean hasDuplicates(java.util.List<Session> all) {
 		int shown = 0;
@@ -31,7 +33,8 @@ final class SessionLabel {
 	}
 
 	static String destination(Session s) {
-		return LanWorld.isHost(s) ? L10n.t("twinly.sessions.solo_world") : address(s.serverAddress());
+		// Only an integrated host or its own Twinly LAN ticket; private IPs alone are not evidence.
+		return LanWorld.external(s) ? address(s.serverAddress()) : L10n.t("twinly.sessions.solo_world");
 	}
 
 	static String address(String raw) {

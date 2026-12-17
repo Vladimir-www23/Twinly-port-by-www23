@@ -37,8 +37,8 @@ public final class PcSnapshot {
 	private PcSnapshot(EnumMap<Field, String> data) {
 		values = new EnumMap<>(data);
 		ArrayList<String> text = new ArrayList<>();
-		text.add("schema=twinly.pc.v1");
-		for (Field f : Field.values()) text.add(f.key() + "=" + value(f));
+		text.add("# pc.schema=twinly.pc.v1");
+		for (Field f : Field.values()) text.add("# pc." + f.key() + "=" + value(f));
 		lines = List.copyOf(text);
 	}
 
@@ -147,6 +147,12 @@ public final class PcSnapshot {
 			if (name != null) return name;
 		}
 		return null;
+	}
+
+	/** Safe mod metadata for every trace. This does not query hardware or device settings. */
+	static String twinlyVersion() {
+		String value = read(() -> version("twinly"));
+		return value != null ? value : "dev";
 	}
 
 	private static String version(String id) {
