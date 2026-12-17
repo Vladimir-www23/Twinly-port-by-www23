@@ -24,10 +24,10 @@ final class HubSettingsTab {
 
 	HubSettingsTab(HubScreen hub) {
 		this.hub = hub;
-		hudScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().setHudScalePercent(value));
+		hudScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().setHudScalePercent(value), dev.twinly.UiScale.OVERLAY_MAX);
 		menuScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().hubScalePercent = value);
 		notificationScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().notificationScalePercent = value);
-		bannerScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().bannerScalePercent = value);
+		bannerScale = new PercentControl.Slider(hub, value -> TwinlyConfig.get().bannerScalePercent = value, dev.twinly.UiScale.OVERLAY_MAX);
 	}
 
 	void draw(GuiGraphicsExtractor g, int cx, int cy, int cw, int ch) {

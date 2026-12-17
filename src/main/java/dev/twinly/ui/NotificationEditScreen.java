@@ -29,7 +29,7 @@ final class NotificationEditScreen extends TwinlyScreen {
 		scaleSlider = new PercentControl.Slider(this, value -> {
 			if (banner) TwinlyConfig.get().bannerScalePercent = value;
 			else TwinlyConfig.get().notificationScalePercent = value;
-		});
+		}, banner ? dev.twinly.UiScale.OVERLAY_MAX : dev.twinly.UiScale.MAX);
 	}
 
 	@Override
@@ -44,7 +44,8 @@ final class NotificationEditScreen extends TwinlyScreen {
 
 	private float overlayScale() {
 		if (!dragging(scaleSlider)) return banner ? Gfx.bannerScale() : Gfx.notificationScale();
-		return Gfx.notificationLimits(minecraft.getWindow()).pixels(scaleSlider.preview(percent(TwinlyConfig.get())));
+		int previewPercent = scaleSlider.preview(percent(TwinlyConfig.get()));
+		return banner ? Gfx.bannerScale(previewPercent) : Gfx.notificationLimits(minecraft.getWindow()).pixels(previewPercent);
 	}
 
 	@Override

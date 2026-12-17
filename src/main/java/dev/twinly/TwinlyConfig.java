@@ -75,7 +75,7 @@ public final class TwinlyConfig {
 
 	private void normalizeBannerScale() {
 		// Copy the previous size once, after any legacy scale conversion. Keep future edits separate.
-		bannerScalePercent = UiScale.clamp(bannerScalePercent == -1 ? notificationScalePercent : bannerScalePercent);
+		bannerScalePercent = UiScale.clampOverlay(bannerScalePercent == -1 ? notificationScalePercent : bannerScalePercent);
 	}
 
 	/** A non-finite coordinate must not make Gson reject the whole file on every future save. */
@@ -199,11 +199,11 @@ public final class TwinlyConfig {
 	}
 
 	public int hudScalePercent() {
-		return UiScale.clamp(hudScalePercent);
+		return UiScale.clampOverlay(hudScalePercent);
 	}
 
 	public void setHudScalePercent(int percent) {
-		hudScalePercent = UiScale.clamp(percent);
+		hudScalePercent = UiScale.clampOverlay(percent);
 		hudScale = null;
 	}
 

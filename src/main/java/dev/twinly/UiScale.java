@@ -2,7 +2,7 @@ package dev.twinly;
 
 /** Physical pixels per layout unit, bounded independently for each part of the interface. */
 public record UiScale(float min, float max) {
-	public static final int MIN = 1, MAX = 100;
+	public static final int MIN = 1, MAX = 100, OVERLAY_MAX = 200;
 
 	/** The same limits are used for drawing, restoring old settings and pointer hit testing. */
 	public static UiScale fit(int windowWidth, int windowHeight, int width, int height, int guiScale) {
@@ -44,6 +44,16 @@ public record UiScale(float min, float max) {
 
 	public static int clamp(int percent) {
 		return Math.clamp(percent, MIN, MAX);
+	}
+
+	public static int clampOverlay(int percent) {
+		return Math.clamp(percent, MIN, OVERLAY_MAX);
+	}
+
+	/** Keep the old 1–100 settings unchanged; above that grow, but still fit. */
+	public float overlayPixels(int percent, UiScale hardFit) {
+		if (percent <= MAX) return pixels(percent);
+		return Math.max(max, Math.min(hardFit.max, max * clampOverlay(percent) / MAX));
 	}
 
 	public float pixels(int percent) {

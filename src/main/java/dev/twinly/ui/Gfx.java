@@ -129,7 +129,14 @@ public final class Gfx {
 	}
 
 	static float bannerScale() {
-		return notificationLimits().pixels(scaleConfig().bannerScalePercent);
+		return bannerScale(scaleConfig().bannerScalePercent);
+	}
+
+	static float bannerScale(int percent) {
+		if (percent <= UiScale.MAX) return notificationLimits().pixels(percent);
+		Window w = Minecraft.getInstance().getWindow();
+		UiScale hard = OverlaySpace.fit(limits(280, 50), w.getHeight(), mcScale(), 50);
+		return notificationLimits(w).overlayPixels(percent, hard);
 	}
 
 	public static float hudScale() {
@@ -137,11 +144,16 @@ public final class Gfx {
 	}
 
 	static float hudScale(boolean preview) {
-		return hudLimits(preview).pixels(hudScalePercent());
+		return hudScale(Hud.currentLayout(preview));
 	}
 
 	static float hudScale(HudLayout layout) {
-		return hudLimits(layout).pixels(hudScalePercent());
+		int percent = hudScalePercent();
+		if (percent <= UiScale.MAX) return hudLimits(layout).pixels(percent);
+		Window w = Minecraft.getInstance().getWindow();
+		UiScale hard = OverlaySpace.fit(limits(layout.width() + 12, layout.height() + 12),
+			w.getHeight(), mcScale(), layout.height() + 12);
+		return hudLimits(layout).overlayPixels(percent, hard);
 	}
 
 	static int hudScalePercent() {

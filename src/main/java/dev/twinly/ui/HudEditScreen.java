@@ -30,7 +30,7 @@ public final class HudEditScreen extends TwinlyScreen {
 	}
 
 	private final PercentControl.Slider panelScale =
-			new PercentControl.Slider(this, value -> TwinlyConfig.get().setHudScalePercent(value));
+			new PercentControl.Slider(this, value -> TwinlyConfig.get().setHudScalePercent(value), dev.twinly.UiScale.OVERLAY_MAX);
 	private boolean dragging;
 	private float grabX, grabY;
 

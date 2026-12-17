@@ -526,7 +526,7 @@
 	"twinly.inventory.preview": "RMB: open shulker",
 	"twinly.inventory.drop": "%s: drop",
 	"twinly.inventory.drop_unavailable": "Drop unavailable",
-	"twinly.settings.scale_input": "Enter a value from 1 to 100. Enter to apply, Esc to cancel.",
+	"twinly.settings.scale_input": "Enter a value from 1 to %s. Enter to apply, Esc to cancel.",
 	"twinly.palette.configure": "Customize menu color palette",
 	"twinly.palette.new": "New theme",
 	"twinly.palette.edit": "Edit theme",

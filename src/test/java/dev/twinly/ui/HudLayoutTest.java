@@ -227,7 +227,7 @@ public final class HudLayoutTest {
 		c.bannerX = Float.NaN;
 		c.bannerY = -30;
 		c.normalizeNotifications();
-		check(c.bannerX == 0.5f && c.bannerY == 0 && c.bannerScalePercent == 100
+		check(c.bannerX == 0.5f && c.bannerY == 0 && c.bannerScalePercent == UiScale.OVERLAY_MAX
 			&& c.bannerStyle == TwinlyConfig.BannerStyle.PILL, "damaged banner settings recover");
 		System.out.println("SWITCH_BANNER_PASS " + checks + " safe placements, drag, styles and independent migration");
 	}
@@ -256,6 +256,17 @@ public final class HudLayoutTest {
 	}
 
 	public static void main(String[] args) {
+		var oldOverlay = new UiScale(1f, 2.5f);
+		check(oldOverlay.overlayPixels(63, new UiScale(1f, 6f)) == oldOverlay.pixels(63), "existing zoom unchanged");
+		check(oldOverlay.overlayPixels(200, new UiScale(1f, 6f)) == 5f, "double zoom if it fits");
+		check(oldOverlay.overlayPixels(200, new UiScale(1f, 3f)) == 3f, "large zoom fits the window");
+		check(oldOverlay.overlayPixels(101, new UiScale(1f, 2f)) == 2.5f, "zoom above 100 never shrinks");
+		check(PercentControl.valueAt(100d, 0, 100, 200) == 200, "extended slider reaches 200");
+		check(PercentControl.Slider.exact("200", 200) == 200 && PercentControl.Slider.exact("201", 200) < 0, "extended numeric input");
+		var enlarged = new TwinlyConfig();
+		enlarged.setHudScalePercent(240);
+		check(enlarged.hudScalePercent() == 200, "configuration retains a value over 100");
+
 		savedHudPosition();
 		notificationLayout();
 		switchBanner();

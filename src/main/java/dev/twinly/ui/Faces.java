@@ -41,7 +41,11 @@ public final class Faces {
 		// A server may assign a different UUID or skin from the launcher profile. For the
 		// displayed entity, use the same skin that Minecraft renders (including overrides).
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == player && mc.getConnection() == listener) return player.getSkin();
+		var foreground = mc.player;
+		// While the hub is open from the title screen, skin lookups in the live tab
+		// list may consult the foreground profile. It does not exist while parked.
+		if (foreground == null) return DefaultPlayerSkin.get(player.getUUID());
+		if (foreground == player && mc.getConnection() == listener) return player.getSkin();
 
 		// AbstractClientPlayer.getSkin() can lazily read the *foreground* connection. A
 		// parked entity must resolve only against its own live tab-list entry, even when

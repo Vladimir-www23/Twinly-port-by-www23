@@ -526,7 +526,7 @@
 	"twinly.inventory.preview": "ПКМ: открыть шалкер",
 	"twinly.inventory.drop": "%s: выбросить",
 	"twinly.inventory.drop_unavailable": "Выброс недоступен",
-	"twinly.settings.scale_input": "Введите число от 1 до 100. Enter — применить, Esc — отменить.",
+	"twinly.settings.scale_input": "Введите число от 1 до %s. Enter — применить, Esc — отменить.",
 	"twinly.palette.configure": "Настроить цветовую палитру меню",
 	"twinly.palette.new": "Новая тема",
 	"twinly.palette.edit": "Изменить тему",
