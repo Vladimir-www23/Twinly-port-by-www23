@@ -43,7 +43,7 @@ public final class Notifications {
 			TwinlyConfig c = TwinlyConfig.get();
 			if (!c.notifications) return false;
 			return switch (this) {
-				case MENTION -> c.notifyMentions;
+				case MENTION -> c.mentionsEnabled();
 				case JOIN -> c.notifyJoin;
 				case LEAVE -> c.notifyLeave;
 				case DEATH -> c.notifyDeaths;
@@ -51,9 +51,17 @@ public final class Notifications {
 		}
 	}
 
-	private record Note(Kind kind, String title, String text, long at, @Nullable String group, int count) {}
+	private record Note(@Nullable Event event, Kind kind, String title, String text, long at, @Nullable String group, int count) {}
 
 	private static final List<Note> NOTES = new ArrayList<>();
+	private static volatile long mentionEpoch;
+
+	/** Settings callbacks run on the client thread. Already scheduled mentions must not reappear after re-enabling. */
+	static void clearMentions() {
+		mentionEpoch++;
+		NOTES.removeIf(note -> note.event == Event.MENTION);
+		for (Session session : SessionManager.sessions()) session.clearMentions();
+	}
 	// A switch immediately before disconnect must not pin the old world in memory.
 	private static int bannerSessionId;
 	private static long bannerAt;
@@ -72,30 +80,36 @@ public final class Notifications {
 	 * Notes with the same group arriving close together merge into one ("and 3 more").
 	 */
 	public static void event(Event event, String title, String text, @Nullable String group) {
+		long epoch = mentionEpoch;
 		if (!event.enabled()) return;
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.isSameThread()) add(event.kind, title, text, group);
-		else mc.execute(() -> add(event.kind, title, text, group));
+		if (mc.isSameThread()) addEvent(event, epoch, title, text, group);
+		else mc.execute(() -> addEvent(event, epoch, title, text, group));
+	}
+
+	private static void addEvent(Event event, long epoch, String title, String text, @Nullable String group) {
+		if (event == Event.MENTION && (epoch != mentionEpoch || !event.enabled())) return;
+		add(event, event.kind, title, text, group);
 	}
 
 	private static void add(Kind kind, String title, String text) {
-		add(kind, title, text, null);
+		add(null, kind, title, text, null);
 	}
 
-	private static void add(Kind kind, String title, String text, @Nullable String group) {
+	private static void add(@Nullable Event event, Kind kind, String title, String text, @Nullable String group) {
 		long now = System.currentTimeMillis();
 		if (group != null) {
 			for (int i = 0; i < NOTES.size(); i++) {
 				Note n = NOTES.get(i);
-				if (group.equals(n.group) && now - n.at < Math.max(600, lifetimeMs() - 1000)) {
+				if (event == n.event && group.equals(n.group) && now - n.at < Math.max(600, lifetimeMs() - 1000)) {
 					int count = n.count + 1;
-					NOTES.set(i, new Note(kind, title, L10n.t("twinly.notify.and_more", L10n.accounts(count - 1)), now - Math.min(now - n.at, 240), group, count));
+					NOTES.set(i, new Note(event, kind, title, L10n.t("twinly.notify.and_more", L10n.accounts(count - 1)), now - Math.min(now - n.at, 240), group, count));
 					return;
 				}
 			}
 		}
-		NOTES.removeIf(n -> n.title.equals(title) && n.text.equals(text));
-		NOTES.add(0, new Note(kind, title, text, now, group, 1));
+		NOTES.removeIf(n -> n.event == event && n.title.equals(title) && n.text.equals(text));
+		NOTES.add(0, new Note(event, kind, title, text, now, group, 1));
 		while (NOTES.size() > 4) NOTES.remove(NOTES.size() - 1);
 	}
 

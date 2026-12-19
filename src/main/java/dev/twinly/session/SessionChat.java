@@ -216,7 +216,7 @@ public final class SessionChat {
 		String visible = message.getString();
 		// Keep the vanilla live view intact, but do not mirror a secret into the Hub, alerts or any Twinly store.
 		if (protectedLine(s, visible)) return;
-		boolean mention = !outgoing && isMention(visible, s.name());
+		boolean mention = shouldMarkMention(outgoing, visible, s.name());
 		s.recordChat(message, mention, ChatPatchesCompat.messages());
 		if (s.history != null && ChatPatchesCompat.saveMessages()) {
 			var history = s.history;
@@ -276,6 +276,10 @@ public final class SessionChat {
 			SessionManager.runIn(owner, () -> shown[0] = handler.getAsBoolean());
 			return shown[0];
 		};
+	}
+
+	static boolean shouldMarkMention(boolean outgoing, String text, String name) {
+		return !outgoing && TwinlyConfig.get().mentionsEnabled() && isMention(text, name);
 	}
 
 	static boolean isMention(String text, String name) {

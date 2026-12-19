@@ -4,6 +4,10 @@ plugins {
 
 repositories {
 	mavenCentral()
+	exclusiveContent {
+		forRepository { maven { url = "https://repo.viaversion.com" } }
+		filter { includeGroup "com.viaversion" }
+	}
 	// Optional Mod Menu API and compatibility runs; never part of the mod jar.
 	exclusiveContent {
 		forRepository { maven { url = "https://api.modrinth.com/maven" } }
@@ -42,6 +46,11 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Only the ProtocolVersion type used in an exact-version optional mixin; never packaged.
+	def viaApiJar = providers.gradleProperty("twinlyViaVersionApiJar").orNull
+	if (viaApiJar) compileOnly files(viaApiJar)
+	else compileOnly("com.viaversion:viaversion-api:5.12.1") { transitive = false }
 
 	// Optional integration. Offline builders can use -PtwinlyModMenuJar=/path/to/modmenu-21.0.0.jar.
 	def modMenuJar = providers.gradleProperty("twinlyModMenuJar").orNull
@@ -105,6 +114,7 @@ def twinlyChecks = [
     checkPcReport: 'dev.twinly.diagnostics.PcReportCheck',
     checkSwitchDiagnostics: 'dev.twinly.diagnostics.SwitchDiagnosticsCheck',
     checkWaypointNbt: 'dev.twinly.compat.WaypointNbtCheck',
+    checkViaRestore: 'dev.twinly.compat.ProtocolRestorationsCheck',
     checkPalette: 'dev.twinly.ui.PaletteCheck',
     checkPixelText: 'dev.twinly.ui.PixelTextTest',
     checkInventoryGestureCheck: 'dev.twinly.ui.InventoryGestureCheck'
@@ -127,6 +137,7 @@ tasks.named('test') {
             'dev/twinly/diagnostics/PcReportCheck*.class',
             'dev/twinly/diagnostics/SwitchDiagnosticsCheck.class',
             'dev/twinly/compat/WaypointNbtCheck*.class',
+            'dev/twinly/compat/ProtocolRestorationsCheck*.class',
             'dev/twinly/ui/PaletteCheck*.class',
             'dev/twinly/ui/PixelTextTest*.class',
             'dev/twinly/ui/InventoryGestureCheck*.class'

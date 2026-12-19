@@ -331,10 +331,15 @@ public final class Session {
 		return null;
 	}
 
-	void clearChat() {
-		chatLog.clear();
+	/** Disabling mention notifications clears indicators, not retained messages. */
+	public void clearMentions() {
 		mentions.clear();
 		unreadChat = 0;
+	}
+
+	void clearChat() {
+		chatLog.clear();
+		clearMentions();
 		cachedChat = null;
 		lastChat = null;
 		lastChatAt = 0;

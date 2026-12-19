@@ -1,5 +1,7 @@
 package dev.twinly.session;
 
+import dev.twinly.TwinlyConfig;
+import dev.twinly.ui.Notifications;
 import net.minecraft.network.chat.Component;
 
 /** Synthetic messages, no game, player files or account credentials. */
@@ -9,6 +11,25 @@ final class ChatHistoryCheck {
 	}
 
 	static void checkMentions(Session a, Session sameNameElsewhere) {
+		var c = TwinlyConfig.get();
+		boolean global = c.notifications, mentions = c.notifyMentions;
+		try {
+			for (boolean enabled : new boolean[]{false, true}) for (boolean perEvent : new boolean[]{false, true}) {
+				c.notifications = enabled;
+				c.notifyMentions = perEvent;
+				boolean mark = SessionChat.shouldMarkMention(false, "@Test3", a.name());
+				check(mark == (enabled && perEvent) && mark == Notifications.Event.MENTION.enabled(), "chat and toast gates disagree");
+				check(!SessionChat.shouldMarkMention(true, "@Test3", a.name()), "own outgoing line marked");
+				a.recordChat(Component.literal("@Test3"), mark, 3);
+				check(a.unreadChat == (mark ? 1 : 0) && a.hasChat(), "disabled indicator or missing ordinary chat");
+				a.clearMentions();
+				check(a.hasChat() && a.unreadChat == 0 && a.nextMention() == null, "disable must clear only indicators");
+				a.clearChat();
+			}
+		} finally {
+			c.notifications = global;
+			c.notifyMentions = mentions;
+		}
 		for (String text : new String[]{"<Other> Test3", "Test3!", "@test3: hi", "[01:02] <A> @TEST3, привет!", "<Test3> @Test3"}) {
 			check(MentionMatcher.matches(text, a.name()), "missing mention: " + text);
 		}

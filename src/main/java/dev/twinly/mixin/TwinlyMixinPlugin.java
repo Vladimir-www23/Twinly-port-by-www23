@@ -24,6 +24,9 @@ public final class TwinlyMixinPlugin implements IMixinConfigPlugin {
 		if (!mixinClassName.startsWith(COMPAT_PREFIX)) return true;
 		String name = mixinClassName.substring(COMPAT_PREFIX.length());
 		FabricLoader loader = FabricLoader.getInstance();
+		if (name.equals("Via511RevertMixin")) return loader.getModContainer("viafabricplus")
+			.map(c -> c.getMetadata().getVersion().getFriendlyString().equals("5.1.1")).orElse(false)
+			&& loader.getModContainer("minecraft").map(c -> c.getMetadata().getVersion().getFriendlyString().equals("26.3")).orElse(false);
 		if (name.startsWith("ChatPatches")) return loader.getModContainer("chatpatches")
 			.map(c -> c.getMetadata().getVersion().getFriendlyString().equals("8.0.0")).orElse(false);
 		if (name.startsWith("JourneyMapSession")) return loader.getModContainer("journeymap").map(c ->

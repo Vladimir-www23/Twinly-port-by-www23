@@ -97,7 +97,10 @@ final class HubSettingsTab {
 		s.sessionFields(c);
 
 		s.section(L10n.t("twinly.settings.notifications"));
-		s.toggle("notifications", L10n.t("twinly.settings.notifications"), null, c.notifications, v -> c.notifications = v);
+		s.toggle("notifications", L10n.t("twinly.settings.notifications"), null, c.notifications, v -> {
+			c.notifications = v;
+			if (!v) Notifications.clearMentions();
+		});
 		s.scale(L10n.t("twinly.settings.notification_scale"), c.notificationScalePercent, notificationScale);
 		s.buttons(L10n.t("twinly.settings.hud_pos"), null,
 			new String[] {L10n.t("twinly.btn.reset"), L10n.t("twinly.btn.edit")},
@@ -107,7 +110,10 @@ final class HubSettingsTab {
 			}, () -> hub.mc().gui.setScreen(new NotificationEditScreen(hub))});
 		s.duration(c);
 		boolean on = c.notifications;
-		s.check("notifyMentions", L10n.t("twinly.settings.notify_mentions"), on, c.notifyMentions, v -> c.notifyMentions = v);
+		s.check("notifyMentions", L10n.t("twinly.settings.notify_mentions"), on, c.notifyMentions, v -> {
+			c.notifyMentions = v;
+			if (!v) Notifications.clearMentions();
+		});
 		s.check("notifyJoin", L10n.t("twinly.settings.notify_join"), on, c.notifyJoin, v -> c.notifyJoin = v);
 		s.check("notifyLeave", L10n.t("twinly.settings.notify_leave"), on, c.notifyLeave, v -> c.notifyLeave = v);
 		s.check("notifyDeaths", L10n.t("twinly.settings.notify_deaths"), on, c.notifyDeaths, v -> c.notifyDeaths = v);

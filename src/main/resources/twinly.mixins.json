@@ -37,6 +37,7 @@
 		"TrueTypeGlyphProviderMixin",
 		"ToastManagerMixin",
 		"WaitingForPlayerChunkMixin",
+		"compat.Via511RevertMixin",
 		"compat.ChatPatchesLogMixin",
 		"compat.ChatPatchesCounterMixin",
 		"compat.JourneyMapSessionMixin",

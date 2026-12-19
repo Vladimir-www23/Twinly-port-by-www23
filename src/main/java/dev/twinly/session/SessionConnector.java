@@ -112,15 +112,16 @@ public final class SessionConnector {
 					return;
 				}
 				if (SessionManager.warnIfRecording()) return;
-				if (LanWorld.hosting() || (mc.level != null && !SessionManager.parkActive())) {
+				Session parked = mc.level != null ? SessionManager.active() : null;
+				if (LanWorld.hosting() || (mc.level != null && !SessionManager.parkActive(parked))) {
 					Notifications.push(Notifications.Kind.WARN, L10n.t("twinly.error.foreground_park"), "");
 					return;
 				}
 				try {
-					SessionManager.beginForegroundLogin(account, credentials, returnScreen);
+					SessionManager.beginForegroundLogin(account, credentials, returnScreen, parked);
 					ConnectScreen.startConnecting(returnScreen, mc, ServerAddress.parseString(address), data, false, null);
 				} catch (RuntimeException e) {
-					SessionManager.cancelForegroundLogin(mc);
+					SessionManager.resumeFailedLogin(mc, SessionManager.cancelForegroundLogin(mc));
 					showForegroundFailure(account, e);
 				}
 			}));
@@ -187,7 +188,8 @@ public final class SessionConnector {
 				return;
 			}
 			Connection connection = new Connection(PacketFlow.CLIENTBOUND);
-			Connection.connect(inet, EventLoopGroupHolder.remote(mc.options.useNativeTransport()), connection).syncUninterruptibly();
+			var socket = Connection.connect(inet, EventLoopGroupHolder.remote(mc.options.useNativeTransport()), connection).syncUninterruptibly();
+			dev.twinly.compat.ViaAccountHooks.background(socket.channel());
 			if (session.closed || (world != null && !mc.submit(() -> world.equals(LanWorld.current())).join())) {
 				connection.disconnect(L10n.c("twinly.disconnect.cancelled"));
 				if (!session.closed) mc.execute(() -> SessionManager.onConnectFailed(session, L10n.t("twinly.lan.expired")));

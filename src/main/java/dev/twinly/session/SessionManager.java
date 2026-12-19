@@ -64,7 +64,9 @@ public final class SessionManager {
 	private static @Nullable Session current;
 	private static @Nullable User launcherUser;
 	private static @Nullable ProfileKeyPairManager launcherKeys;
-	private record ForegroundLogin(Account account, User user, Screen returnScreen) {}
+	private record ForegroundLogin(Account account, User user, Screen returnScreen, @Nullable Session parked) {}
+	private record DismissedLogin(Screen error, Screen back, Session parked) {}
+	private static @Nullable DismissedLogin afterFailure;
 	private static @Nullable ForegroundLogin foregroundLogin;
 	private static long backgroundNanos;
 	private static boolean parkedWithWorld;
@@ -204,20 +206,30 @@ public final class SessionManager {
 		return foregroundLogin != null;
 	}
 
-	static void beginForegroundLogin(Account account, AccountAuth.Credentials credentials, Screen returnScreen) {
+	static void beginForegroundLogin(Account account, AccountAuth.Credentials credentials, Screen returnScreen, @Nullable Session parked) {
 		Minecraft mc = Minecraft.getInstance();
 		syncLauncherIdentity(mc);
-		foregroundLogin = new ForegroundLogin(account, credentials.user(), returnScreen);
+		afterFailure = null;
+		foregroundLogin = new ForegroundLogin(account, credentials.user(), returnScreen, parked);
 		mc.user = credentials.user();
 		mc.profileKeyPairManager = credentials.keys();
 	}
 
-	static void cancelForegroundLogin(Minecraft mc) {
+	static @Nullable Session cancelForegroundLogin(Minecraft mc) {
 		ForegroundLogin attempt = foregroundLogin;
-		if (attempt == null) return;
+		if (attempt == null) return null;
 		foregroundLogin = null;
 		// Only undo our temporary selection. Another account selector can have replaced it meanwhile.
-		if (mc.getUser() == attempt.user()) restoreLauncher(mc);
+		if (mc.getUser() != attempt.user()) return null;
+		restoreLauncher(mc);
+		return attempt.parked();
+	}
+
+	static void resumeFailedLogin(Minecraft mc, @Nullable Session parked) {
+		if (parked == null || parked.closed || parked.reconfiguring || parked.connection == null
+				|| !parked.connection.isConnected() || !parked.isPlayable() || current != null || active != null
+				|| mc.level != null || foregroundLogin != null || mc.getUser() != launcherUser) return;
+		switchTo(parked); // Never open a new socket or select an unrelated parked account.
 	}
 
 	private static void restoreLauncher(Minecraft mc) {
@@ -362,9 +374,17 @@ public final class SessionManager {
 		}
 		ForegroundLogin attempt = foregroundLogin;
 		Screen screen = mc.gui.screen();
+		if (afterFailure != null && screen != afterFailure.error()) {
+			DismissedLogin pending = afterFailure;
+			afterFailure = null;
+			if (screen == pending.back()) resumeFailedLogin(mc, pending.parked());
+		}
 		if (attempt != null && mc.level == null && (screen == attempt.returnScreen()
 				|| screen instanceof DisconnectedScreen || screen instanceof TitleScreen)) {
-			cancelForegroundLogin(mc);
+			Session parked = cancelForegroundLogin(mc);
+			if (screen == attempt.returnScreen()) resumeFailedLogin(mc, parked);
+			else if (screen instanceof DisconnectedScreen && parked != null)
+				afterFailure = new DismissedLogin(screen, attempt.returnScreen(), parked);
 		}
 		syncLauncherIdentity(mc);
 		SessionChat.tickRestore();
@@ -545,6 +565,7 @@ public final class SessionManager {
 		active = target;
 		target.ctx.screen = null;
 		target.ctx.apply(mc);
+		dev.twinly.compat.ViaAccountHooks.selected(target.connection);
 		updateWorldPause(mc);
 		if (menu != null) menu.removed();
 		long engineStart = SwitchDiagnostics.startTimer();

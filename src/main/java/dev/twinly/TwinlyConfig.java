@@ -23,6 +23,7 @@ public final class TwinlyConfig {
 	public Set<String> sessionPins = SessionInfoField.defaultPins();
 	public boolean notifications = true;
 	public boolean notifyMentions = true;
+	public boolean mentionsEnabled() { return notifications && notifyMentions; }
 	public boolean notifyJoin = false;
 	public boolean notifyLeave = true;
 	public boolean notifyDeaths = true;
