@@ -33,6 +33,10 @@ public final class ChunkDeferral {
 
 	private final Long2ObjectLinkedOpenHashMap<ArrayDeque<Packet<ClientGamePacketListener>>> chunks = new Long2ObjectLinkedOpenHashMap<>();
 
+	boolean hasPending(ChunkPos center) {
+		return chunks.containsKey(center.pack());
+	}
+
 	public int size() {
 		return chunks.size();
 	}

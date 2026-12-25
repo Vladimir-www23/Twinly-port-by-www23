@@ -8,10 +8,14 @@ public final class JourneyMapResumeWindowCheck {
 		check(!w.hold(7, level, 12, 0));
 		w.arm(7, level, 10);
 		w.closed(8);
+		check(w.owns(7, level));
+		check(!w.owns(7, other));
+		check(!w.owns(8, level));
 		check(w.hold(7, level, 12, 10));
 		check(w.hold(7, level, 1, 10 + JourneyMapResumeWindow.MAX_NANOS - 1));
 		check(!w.hold(7, level, 1, 10 + JourneyMapResumeWindow.MAX_NANOS));
 		check(!w.armed());
+		check(!w.owns(7, level));
 		w.arm(7, level, 10);
 		check(!w.hold(7, level, 0, 11)); // earlier if chunks finished
 		w.arm(7, level, 10);

@@ -40,6 +40,14 @@ public final class TwinlyConfig {
 	/** Independent opt-in experiments. Missing keys in existing configs retain the previous swap behavior. */
 	public boolean experimentalJourneyMapSwap;
 	public boolean experimentalChatPatchesSwap;
+	public boolean experimentalSwapHandover;
+	public boolean experimentalXaeroSwap;
+	public boolean experimentalMalilibSwap;
+	public boolean experimentalJadeSwap;
+	public boolean experimentalSodiumSwap;
+	// Read from EntityCulling's worker too.
+	public volatile boolean experimentalEntityCullingSwap;
+	public boolean experimentalImmediatelyFastSwap;
 	public boolean keepSessions = true;
 	public boolean showChatAccounts = true;
 	public boolean rememberChatAccount;

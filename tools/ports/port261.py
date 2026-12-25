@@ -107,6 +107,18 @@ def adapt(p):
         elif n == 'LevelExtractorMixin.java':
             sub('net.minecraft.client.renderer.extract.LevelExtractor;', 'net.minecraft.client.renderer.LevelRenderer;')
             sub('LevelExtractor.class', 'LevelRenderer.class')
+        elif n == 'RendererSwapPreparationMixin.java':
+            # Renderer experiments target the verified 26.3 APIs only. Keep a
+            # loadable Mixin descriptor for the common config, but the plugin's
+            # exact version predicate rejects it before applying any code.
+            s = '''package dev.twinly.mixin.compat;
+
+import net.minecraft.client.renderer.LevelRenderer;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(LevelRenderer.class)
+public abstract class RendererSwapPreparationMixin {}
+'''
         elif n == 'TerrainActivation.java':
             # No delta API before 26.2. Its renderer reads the full cache each frame.
             s = '''package dev.twinly.session;

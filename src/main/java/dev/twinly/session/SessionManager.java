@@ -2,6 +2,7 @@ package dev.twinly.session;
 
 import dev.twinly.compat.FlashbackCompat;
 import dev.twinly.compat.JourneyCache;
+import dev.twinly.compat.RendererSwapCompat;
 import dev.twinly.L10n;
 import dev.twinly.TwinlyClient;
 import dev.twinly.TwinlyConfig;
@@ -227,7 +228,7 @@ public final class SessionManager {
 		if (parked == null || parked.closed || parked.reconfiguring || parked.connection == null
 				|| !parked.connection.isConnected() || !parked.isPlayable() || current != null || active != null
 				|| mc.level != null || foregroundLogin != null || mc.getUser() != launcherUser) return;
-		switchTo(parked); // Never open a new socket or select an unrelated parked account.
+		changeSession(parked, false); // Never open a new socket or select an unrelated parked account.
 	}
 
 	private static void restoreLauncher(Minecraft mc) {
@@ -367,7 +368,7 @@ public final class SessionManager {
 			Session resume = active != null && LanWorld.external(active) && !active.closed && mc.player != null ? active : null;
 			if (resume != null) parkToMenu(mc, resume);
 			mc.disconnectFromWorld(L10n.c("twinly.disconnect.left"));
-			if (resume != null && resume.isPlayable()) switchTo(resume);
+			if (resume != null && resume.isPlayable()) changeSession(resume, false);
 			return;
 		}
 		ForegroundLogin attempt = foregroundLogin;
@@ -488,6 +489,7 @@ public final class SessionManager {
 	private static boolean parkToMenu(Minecraft mc, Session session) {
 		captureActive(mc, session);
 		ModCompat.onPark(session);
+		RendererSwapCompat.beforeWorldChange(mc);
 		active = null;
 		updateWorldPause(mc);
 		mc.level = null;
@@ -530,10 +532,14 @@ public final class SessionManager {
 	}
 
 	public static boolean switchTo(Session target) {
-		return changeSession(target, false);
+		return changeSession(target, false, true);
 	}
 
 	private static boolean changeSession(Session target, boolean recoveringHost) {
+		return changeSession(target, recoveringHost, false);
+	}
+
+	private static boolean changeSession(Session target, boolean recoveringHost, boolean playerRequested) {
 		Minecraft mc = Minecraft.getInstance();
 		if (current != null || foregroundLogin != null || target == active || target.closed) return false;
 		if (target.ctx.player == null || target.ctx.level == null || target.ctx.gameMode == null) return false;
@@ -559,6 +565,7 @@ public final class SessionManager {
 		Screen menu = prev == null && mc.level == null ? mc.gui.screen() : null;
 		if (prev != null && !prev.closed) captureActive(mc, prev);
 		ModCompat.beforeSwitch(prev, target);
+		RendererSwapCompat.beforeWorldChange(mc);
 
 		parkedWithWorld = false;
 		active = target;
@@ -594,6 +601,8 @@ public final class SessionManager {
 			}
 		}
 		ServerPacks.onSwitch(prev, target);
+		// Do not rebuild while a resource reload is already preparing a different terrain model.
+		if (!PackReload.busy()) RendererSwapCompat.prepareTerrain(mc);
 		if (prev != null && !prev.closed) {
 			ClientPacketListener pl = prev.listener();
 			if (pl != null) pl.broadcastClientInformation(backgroundInfo(mc.options.buildPlayerInformation()));
@@ -606,8 +615,11 @@ public final class SessionManager {
 		} else if (pending != null && !(pending instanceof DeathScreen)) {
 			mc.gui.setScreen(pending);
 		}
-		if (mc.gui.screen == null) mc.mouseHandler.grabMouse();
-		Notifications.switched(target);
+		boolean settling = playerRequested && SwapHandover.begin(mc, target);
+		if (!settling) {
+			if (mc.gui.screen == null) mc.mouseHandler.grabMouse();
+			Notifications.switched(target);
+		}
 		SessionChat.onSwitched();
 		SwitchDiagnostics.endSwitch(trace);
 		return true;
@@ -706,7 +718,7 @@ public final class SessionManager {
 		if (s != active && LanWorld.isHost(s)) return;
 		if (s == active && !LanWorld.isHost(s) && LanWorld.hosting()) {
 			Session host = LanWorld.host();
-			if (host == null || !switchTo(host)) return;
+			if (host == null || !changeSession(host, false)) return;
 		}
 		if (s == active) {
 			Minecraft.getInstance().disconnectFromWorld(reason);

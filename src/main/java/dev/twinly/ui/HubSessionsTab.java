@@ -5,6 +5,7 @@ import dev.twinly.session.LanWorld;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionConnector;
 import dev.twinly.session.SessionManager;
+import dev.twinly.session.SwapHandover;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -143,7 +144,7 @@ final class HubSessionsTab {
 		}
 		Gfx.rect(g, x + 4, y + rowHeight, w - 8, 1f / Gfx.scale(), 0x08FFFFFF);
 		Runnable play = () -> {
-			if (SessionManager.switchTo(s)) hub.mc().gui.setScreen(null);
+			if (SessionManager.switchTo(s) && !SwapHandover.visible(hub.mc())) hub.mc().gui.setScreen(null);
 		};
 		if (playable) hub.hit(x, y, w, HubScreen.ROW, play);
 

@@ -116,6 +116,7 @@ public final class SessionLifecycleCheck {
 	public static void main(String[] args) throws Exception {
 		checkBackgroundCycles();
 		ChatStorageCheck.run();
+		HandoverGateCheck.run();
 		ChatRestoreCheck.run();
 		ChatHistoryCheck.checkMentions(row(3), row(3));
 		Session old = row(1), live = row(2);

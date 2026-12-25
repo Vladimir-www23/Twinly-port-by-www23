@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.ARGB;
 import org.jspecify.annotations.Nullable;
@@ -84,12 +85,17 @@ final class HubSettingsTab {
 
 		s.section(L10n.t("twinly.experiment.title"));
 		s.note(L10n.t("twinly.experiment.hint"));
+		boolean modsHeading = false, graphicsHeading = false;
 		for (SwapExperiment experiment : SwapExperiment.values()) {
-			if (!hub.hasModal() && hub.hovered(cx, s.y, cw, HubScreen.ROW)) {
-				hub.tooltip(L10n.t(experiment.key + ".tip"));
+			if (!experiment.general() && !modsHeading) {
+				s.section(L10n.t("twinly.experiment.mods"));
+				modsHeading = true;
 			}
-			String label = Gfx.ellipsize(L10n.t(experiment.key), Gfx.R, 8, Math.max(1, cw - 18));
-			s.check(experiment.key, label, true, experiment.enabled(c), v -> experiment.set(c, v));
+			if (experiment.graphics() && !graphicsHeading) {
+				s.section(L10n.t("twinly.experiment.graphics"));
+				graphicsHeading = true;
+			}
+			s.experiment(experiment, c);
 		}
 
 		s.section(L10n.t("twinly.banner.title"));
@@ -188,12 +194,34 @@ final class HubSettingsTab {
 			end();
 		}
 
+		void experiment(SwapExperiment experiment, TwinlyConfig config) {
+			boolean detected = experiment.detected(FabricLoader.getInstance()::isModLoaded);
+			boolean available = detected && experiment.supported();
+			String title = L10n.t(experiment.key);
+			boolean value = experiment.enabled(config);
+			String status = !detected ? "missing" : !available ? "unsupported" : null;
+			String hint = status == null ? null : L10n.t("twinly.experiment." + status);
+			if (!hub.hasModal() && hub.hovered(x, y, w, HubScreen.ROW)) {
+				hub.tooltip(title + "\n" + L10n.t(experiment.key + ".tip")
+					+ (status == null ? "" : "\n" + L10n.t("twinly.experiment." + status + "_tip")));
+			}
+			int tail = hint == null ? 0 : Math.round(Gfx.width(hint, Gfx.R, 7)) + 6;
+			title = Gfx.ellipsize(title, Gfx.R, 8, Math.max(1, w - 18 - tail));
+			check(experiment.key, title, hint, available, value, true, v -> experiment.set(config, v));
+		}
+
 		void check(String id, String title, boolean enabled, boolean value, Consumer<Boolean> set) {
+			check(id, title, null, enabled, value, false, set);
+		}
+
+		private void check(String id, String title, @Nullable String hint, boolean enabled, boolean value,
+				boolean experiment, Consumer<Boolean> set) {
 			boolean hover = enabled && !hub.hasModal() && hub.hovered(x, y, w, HubScreen.ROW);
 			float t = hub.anim.to("row:" + id, hover);
 			if (t > 0.01f) Gfx.round(g, x - 4, y + 1, w + 8, HubScreen.ROW - 2, 4, ARGB.multiplyAlpha(0x0AFFFFFF, t));
-			float mid = label(title, null, enabled && value, x + 16);
-			hub.checkbox(g, id, x + 2, Math.round(mid) - 5, enabled && value);
+			float mid = label(title, hint, enabled && (value || experiment), x + 16);
+			// An unavailable experiment retains (and displays) its saved value without taking effect.
+			hub.checkbox(g, id, x + 2, Math.round(mid) - 5, (enabled || experiment) && value);
 			if (enabled) {
 				hub.hit(x, y, w, HubScreen.ROW, () -> {
 					set.accept(!value);

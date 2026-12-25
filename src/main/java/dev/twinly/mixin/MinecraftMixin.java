@@ -11,6 +11,7 @@ import dev.twinly.session.PackReload;
 import dev.twinly.session.SessionLoad;
 import dev.twinly.session.SessionDiagnostics;
 import dev.twinly.session.SessionManager;
+import dev.twinly.session.SwapHandover;
 import dev.twinly.session.Session;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
@@ -184,6 +185,11 @@ public abstract class MinecraftMixin {
 				SwitchDiagnostics.slowSession(Kind.SLOW_VISIBILITY_SAMPLE, elapsed, foreground);
 			}
 		}
+	}
+
+	@Inject(method = "runTick", at = @At("RETURN"))
+	private void twinly$finishHandover(boolean advance, CallbackInfo ci) {
+		SwapHandover.frame((Minecraft) (Object) this);
 	}
 
 	@Unique private long twinly$phaseStart;

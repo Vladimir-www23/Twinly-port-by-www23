@@ -242,6 +242,18 @@ public final class JourneyMapCompat implements CompatModule {
 			&& resumeWindow.hold(owner.id, mc.level, owner.deferredChunks(), System.nanoTime());
 	}
 
+	/** Optional screen waits only for this target's scheduled native start, never for an unrelated
+	 * writer. The screen's existing 900 ms deadline still applies if JourneyMap is busy/disabled.
+	 */
+	public static boolean experimentalHandoverPending() {
+		if (!TwinlyConfig.get().experimentalSwapHandover || !TwinlyConfig.get().experimentalJourneyMapSwap
+				|| client == null || !resumeWindow.armed()) return false;
+		Minecraft mc = Minecraft.getInstance();
+		Session selected = SessionManager.active();
+		return mc.isSameThread() && !SessionManager.inBackground() && selected != null && !selected.closed
+			&& resumeWindow.owns(selected.id, mc.level);
+	}
+
 	public static void stopped() {
 		binding = null;
 	}

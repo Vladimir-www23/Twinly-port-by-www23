@@ -24,6 +24,7 @@ import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundSetDefaultSpawnPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
 import org.spongepowered.asm.mixin.Mixin;
@@ -79,6 +80,11 @@ public abstract class ClientPacketListenerMixin {
 	private void twinly$pong(ClientboundPongResponsePacket packet, CallbackInfo ci) {
 		Session s = SessionManager.byConnection(((ClientCommonPacketListenerImpl) (Object) this).connection);
 		if (s != null) s.onPong(packet.time());
+	}
+
+	@Inject(method = "handleSetSpawn", at = @At("TAIL"))
+	private void twinly$xaeroSpawn(ClientboundSetDefaultSpawnPositionPacket packet, CallbackInfo ci) {
+		ModCompat.onSpawnPacket((ClientPacketListener) (Object) this, packet);
 	}
 
 	@Inject(method = "handleRespawn", at = @At("HEAD"))

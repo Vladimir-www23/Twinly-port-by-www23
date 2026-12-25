@@ -17,10 +17,13 @@ final class JourneyMapResumeWindow {
 
 	boolean armed() { return level != null; }
 
+	boolean owns(int sessionId, Object visibleLevel) {
+		return level != null && visibleLevel != null && sessionId == target && level.refersTo(visibleLevel);
+	}
+
 	boolean hold(int sessionId, Object visibleLevel, int remainingChunks, long now) {
 		if (level == null) return false;
-		if (visibleLevel != null && sessionId == target && level.refersTo(visibleLevel)
-				&& remainingChunks > 0 && now - started < MAX_NANOS) return true;
+		if (owns(sessionId, visibleLevel) && remainingChunks > 0 && now - started < MAX_NANOS) return true;
 		clear();
 		return false;
 	}

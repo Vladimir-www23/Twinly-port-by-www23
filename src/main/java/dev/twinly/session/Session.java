@@ -147,6 +147,7 @@ public final class Session {
 	void captureBackground(Minecraft mc) {
 		if (closed) return;
 		boolean changedWorld = ctx.level != mc.level;
+		if (changedWorld) dev.twinly.compat.MalilibSwapCompat.worldRetired(ctx.level);
 		ctx.capture(mc);
 		ctx.screen = null;
 		// A parked view is never picked again until activation. Do not carry an old entity across worlds.

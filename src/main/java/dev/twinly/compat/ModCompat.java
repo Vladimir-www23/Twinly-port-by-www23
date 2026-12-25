@@ -13,9 +13,12 @@ import java.util.WeakHashMap;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundSetDefaultSpawnPositionPacket;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,6 +39,8 @@ public final class ModCompat {
 		ClientPlayNetworking.@Nullable PlayPayloadHandler<?> pvHandler;
 		@Nullable CustomPacketPayload pvInitPayload;
 		final List<SavedPayload> xaeroPayloads = new ArrayList<>();
+		final XaeroSpawnSnapshot<ClientPacketListener, ClientLevel, ClientboundSetDefaultSpawnPositionPacket> xaeroSpawn =
+			new XaeroSpawnSnapshot<>();
 
 		void resetIfListenerChanged(ClientPacketListener l) {
 			if (listener == l) return;
@@ -45,6 +50,7 @@ public final class ModCompat {
 			pvHandler = null;
 			pvInitPayload = null;
 			xaeroPayloads.clear();
+			xaeroSpawn.clear();
 		}
 	}
 
@@ -67,6 +73,19 @@ public final class ModCompat {
 		st.loginPacket = packet;
 	}
 
+	/** Observe the vanilla packet only after processing, while its actual level is selected. */
+	public static void onSpawnPacket(ClientPacketListener listener, ClientboundSetDefaultSpawnPositionPacket packet) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!mc.isSameThread() || !XaeroCompat.experimentSupported() || mc.level == null
+				|| mc.level != listener.getLevel() || mc.getConnection() != listener) return;
+		Session s = SessionManager.byListener(listener);
+		if (s == null || s.closed || s.listener() != listener
+				|| s != (SessionManager.inBackground() ? SessionManager.current() : SessionManager.active())) return;
+		State st = state(s);
+		st.resetIfListenerChanged(listener);
+		st.xaeroSpawn.capture(listener, mc.level, packet);
+	}
+
 	public static void onAdoptForeground(Session s, ClientPacketListener listener) {
 		State st = state(s);
 		st.resetIfListenerChanged(listener);
@@ -81,6 +100,8 @@ public final class ModCompat {
 		register(VoiceCompat.MODULE);
 		if (FabricLoader.getInstance().isModLoaded("journeymap")) register(JourneyMapCompat.MODULE);
 		register(XaeroCompat.MODULE);
+		register(JadeCompat.MODULE);
+		if (MalilibSupport.available()) register(MalilibSwapCompat.MODULE);
 		for (EntrypointContainer<CompatModule> e : FabricLoader.getInstance().getEntrypointContainers("twinly:compat", CompatModule.class)) {
 			try {
 				register(e.getEntrypoint());

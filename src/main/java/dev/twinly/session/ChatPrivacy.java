@@ -27,7 +27,7 @@ final class ChatPrivacy {
 	// Keep the more conservative original policy above for server suggestions, visible logs and echoes.
 	private static final Pattern EXPLICIT_CREDENTIAL = Pattern.compile(
 		"(?iu)(?<![\\p{L}\\p{N}_])(?:пароль|код|password|passcode|code|otp|pin|token|secret|api[-_]?key)"
-		+ "\\s*[:=]\\s*\\S+|(?<!\\S)(?:bearer|код подтверждения)\\s+\\S+|^/set\\s+password\\s+\\S+");
+		+ "\\s*[:=]\\s*\\S+|(?<!\\S)bearer\\s+[A-Za-z0-9_.+/=-]{12,}|(?<!\\S)(?:код подтверждения|verification code)\\s+[0-9]{4,8}(?=$|\\s|[.!?])|^/set\\s+password\\s+\\S+");
 	private static final Pattern POSSIBLE_PIN = Pattern.compile("[0-9]{4,8}");
 	// Clear, innocent mentions can also survive a reconnect. Anything else tripping the broad
 	// heuristic is kept in the live account's RAM rather than being written to an archive.
@@ -92,12 +92,26 @@ final class ChatPrivacy {
 		return token.substring(token.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT);
 	}
 
+	/** For local recall, distinguish executing an auth command from talking about it.
+	 * The broader matcher is still used for remote suggestions and shared/disk eligibility.
+	 */
+	private static boolean explicitCredential(String text) {
+		String plain = text.indexOf('§') >= 0 ? ChatFormatting.stripFormatting(text) : text;
+		if (plain == null || EXPLICIT_CREDENTIAL.matcher(plain).find()) return true;
+		var command = COMMAND.matcher(plain);
+		if (!command.find()) return false;
+		String prefix = plain.substring(0, command.start()).strip();
+		if (!prefix.isEmpty() && !prefix.equals("\"") && !prefix.equals("'")) return false;
+		String name = root(command.group(1));
+		return CREDENTIALS.contains(name) || dispatcher(name) && dispatched(plain, command.end(), false) >= 0;
+	}
+
 	/** Input histories are local, unlike Tab. Only ordinary commands may cross an account boundary. */
 	enum Scope { NONE, LIVE, ENDPOINT, SHARED_COMMAND }
 
 	static Scope recallScope(String text) {
 		if (text == null || text.length() > 256 || text.isBlank() || text.equals("/")
-			|| text.chars().anyMatch(Character::isISOControl) || sensitive(text, false, EXPLICIT_CREDENTIAL)) return Scope.NONE;
+			|| text.chars().anyMatch(Character::isISOControl) || explicitCredential(text)) return Scope.NONE;
 		// Pure numbers may be coordinates; long, token-like strings may be ordinary text.
 		// Keep ambiguous input reachable locally, without persisting or sharing it.
 		if (POSSIBLE_PIN.matcher(text).matches()) return Scope.LIVE;

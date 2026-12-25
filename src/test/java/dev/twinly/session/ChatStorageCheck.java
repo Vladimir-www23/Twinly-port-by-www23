@@ -58,7 +58,8 @@ final class ChatStorageCheck {
 		String alice = ChatFiles.key("local A"), bob = ChatFiles.key("local B");
 		String endpoint = ChatFiles.key(alice + "/server") + ".jsonl";
 		var neutral = List.of("Привет", "Какой код у двери?", "Я забыл пароль", "/me улыбается");
-		var whispers = List.of("/msg Test привет", "/r хорошо", "/plugin:tell Test hello", "/return run tell Test hello", "123456", "x".repeat(48), "Вот код 1024");
+		var whispers = List.of("/msg Test привет", "/r хорошо", "/plugin:tell Test hello", "/return run tell Test hello", "123456", "x".repeat(48), "Вот код 1024", "Надо /login ввести?", "Код подтверждения нужен?",
+			"/msg Test Напиши /login", "/say Команда /register не работает");
 		var inputs = new java.util.ArrayList<>(neutral);
 		inputs.addAll(whispers);
 		try (var files = new ChatFiles(folder)) {
