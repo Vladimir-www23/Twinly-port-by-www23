@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.TreeMap;
 
 /**
  * One chronological command ledger for the installation. Origin survives mode changes.
@@ -13,7 +14,7 @@ final class ChatRecall {
 	record Input(long at, String account, String value) {
 		boolean command() { return value != null && value.startsWith("/"); }
 		boolean valid() {
-			return at > 0 && account != null && account.length() == 64 && command() && ChatPrivacy.recallable(value);
+			return at > 0 && account != null && account.length() == 64 && command() && ChatPrivacy.recallScope(value) == ChatPrivacy.Scope.SHARED_COMMAND;
 		}
 	}
 	static final int LIMIT = 256;
@@ -24,30 +25,39 @@ final class ChatRecall {
 	private final ChatFiles.Page<Input> commands;
 	private final List<String> old;
 	private final String owner;
-	private final ArrayDeque<Input> typed = new ArrayDeque<>();
+	private final TreeMap<Long, Input> typed = new TreeMap<>();
 
 	ChatRecall(ChatFiles files, String owner, List<String> legacy) {
 		this.owner = owner;
-		old = legacy.stream().filter(c -> c.startsWith("/") && ChatPrivacy.recallable(c)).toList();
+		old = legacy.stream().filter(c -> ChatPrivacy.recallScope(c) == ChatPrivacy.Scope.SHARED_COMMAND).toList();
 		commands = files.open("commands.jsonl", Input.class, Input::valid, LIMIT);
 	}
 
 	long remember(String text) {
-		if (!ChatPrivacy.recallable(text)) return -1;
+		return remember(text, ChatPrivacy.recallScope(text));
+	}
+
+	long remember(String text, ChatPrivacy.Scope scope) {
+		if (scope == ChatPrivacy.Scope.NONE) return -1;
 		Input line = new Input(nextTime(), owner, text);
-		if (line.command()) commands.append(line);
-		else restoreTyped(line.at(), text);
+		if (scope == ChatPrivacy.Scope.SHARED_COMMAND) commands.append(line);
+		else addTyped(line);
 		return line.at();
 	}
 
 	void restoreTyped(long time, String text) {
-		if (!ChatPrivacy.recallable(text) || text.startsWith("/")) return;
-		while (typed.size() >= LIMIT) typed.removeFirst();
-		typed.addLast(new Input(time, owner, text));
+		if (ChatPrivacy.recallScope(text) != ChatPrivacy.Scope.ENDPOINT) return;
+		addTyped(new Input(time, owner, text));
+	}
+
+	private void addTyped(Input line) {
+		// Archive loading is asynchronous. Pre-existing rows can arrive after live submissions.
+		typed.putIfAbsent(line.at(), line);
+		if (typed.size() > LIMIT) typed.pollFirstEntry();
 	}
 
 	List<String> recent(boolean separate) {
-		var merged = new ArrayList<>(typed);
+		var merged = new ArrayList<>(typed.values());
 		for (var command : commands.rows()) {
 			if (!separate || owner.equals(command.account())) merged.add(command);
 		}

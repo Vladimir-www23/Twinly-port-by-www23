@@ -114,6 +114,13 @@
 	"twinly.settings.hud_hints": "Show hotkey hint",
 	"twinly.settings.hud_pos": "Position",
 	"twinly.settings.hud_top_left": "top left",
+	"twinly.experiment.title": "Account switch experiments",
+	"twinly.experiment.hint": "For comparison, try one at a time. Both off: normal switching.",
+	"twinly.experiment.journeymap": "JourneyMap: defer map opening",
+	"twinly.experiment.journeymap.tip": "On a world switch, gives nearby chunks a head start before JourneyMap reopens. The map may appear later; waypoints and map saves are unchanged.",
+	"twinly.experiment.chatpatches": "Chat Patches: restore old chat",
+	"twinly.experiment.chatpatches.tip": "After an account switch, restores old lines in smaller batches. New messages, search and saving are unchanged. For Chat Patches 8.0.0.",
+
 	"twinly.settings.switching": "Switching",
 	"twinly.settings.off": "Off",
 	"twinly.settings.modifier": "Modifier + number",

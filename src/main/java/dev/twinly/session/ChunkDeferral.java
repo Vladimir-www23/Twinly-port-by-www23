@@ -51,6 +51,12 @@ public final class ChunkDeferral {
 		chunks.clear();
 	}
 
+	/** A disconnected hub row never replays again: don't retain the peak size of its hash table. */
+	void release() {
+		chunks.clear();
+		chunks.trim(0);
+	}
+
 	/** Restore the visible surroundings first after a switch. */
 	void prioritize(ChunkPos center) {
 		for (int dz = -1; dz <= 1; dz++) {

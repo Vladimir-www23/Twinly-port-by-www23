@@ -20,6 +20,8 @@ final class ChatStorageCheck {
 		try {
 			verify(sandbox);
 			verifyCompletionPrivacy();
+			verifyLocalRecall(sandbox.resolve("local-recall"));
+			verifyWriteRecovery(sandbox.resolve("retry"));
 			verifyEchoGuard();
 			verifyQuotas(sandbox.resolve("budgets"));
 		} finally {
@@ -49,7 +51,69 @@ final class ChatStorageCheck {
 				"/return run plugin:dm Name text", "/warp " + "x".repeat(256))) {
 			check(!ChatPrivacy.maySuggest(input), "unsafe completion request");
 		}
-		check(ChatPrivacy.sensitive("/msg Name") && !ChatPrivacy.recallable("/msg Name"), "completion relaxed private recall");
+		check(ChatPrivacy.sensitive("/msg Name") && ChatPrivacy.recallScope("/msg Name") == ChatPrivacy.Scope.LIVE, "completion relaxed private recall");
+	}
+
+	private static void verifyLocalRecall(Path folder) throws Exception {
+		String alice = ChatFiles.key("local A"), bob = ChatFiles.key("local B");
+		String endpoint = ChatFiles.key(alice + "/server") + ".jsonl";
+		var neutral = List.of("Привет", "Какой код у двери?", "Я забыл пароль", "/me улыбается");
+		var whispers = List.of("/msg Test привет", "/r хорошо", "/plugin:tell Test hello", "/return run tell Test hello", "123456", "x".repeat(48), "Вот код 1024");
+		var inputs = new java.util.ArrayList<>(neutral);
+		inputs.addAll(whispers);
+		try (var files = new ChatFiles(folder)) {
+			var a = new ChatRecall(files, alice, List.of());
+			var b = new ChatRecall(files, bob, List.of());
+			var page = files.open(endpoint, SavedChat.class, SavedChat::valid, 100);
+			for (String input : inputs) {
+				long at = a.remember(input);
+				check(at > 0 && a.recent(false).getLast().equals(input) && a.recent(true).getLast().equals(input), "just-sent local line lost");
+				check(b.recent(false).isEmpty() && b.recent(true).isEmpty(), "local input crossed accounts");
+				var row = new SavedChat(at, 1, true, List.of(), input);
+				check(row.valid() == neutral.contains(input), "wrong endpoint persistence policy");
+				if (row.valid()) page.append(row);
+			}
+			a.remember(whispers.getLast());
+			check(a.recent(false).equals(inputs), "chronology or adjacent duplicate collapse");
+			for (String secret : List.of("/login FAKE_PASS", "/register FAKE_PASS", "код подтверждения 123456",
+					"пароль: FAKE_PASS", "/msg Test пароль=FAKE_PASS")) {
+				check(a.remember(secret) < 0 && !a.recent(false).contains(secret), "authentication material retained");
+				check(!new SavedChat(1, 1, true, List.of(), secret).valid(), "authentication persisted");
+			}
+			for (int i = 0; i < 300; i++) a.remember("line " + i);
+			a.restoreTyped(1, neutral.getFirst());
+			check(a.recent(true).size() == 256 && a.recent(true).getFirst().equals("line 44") &&
+					a.recent(true).getLast().equals("line 299"), "late restore evicted live input");
+		}
+		check(!Files.exists(folder.resolve("commands.jsonl")), "ordinary local text or DM in shared command file");
+		try (var files = new ChatFiles(folder)) {
+			var a = new ChatRecall(files, alice, List.of());
+			var page = files.open(endpoint, SavedChat.class, SavedChat::valid, 100);
+			page.ready().get(5, TimeUnit.SECONDS);
+			for (var row : page.rows()) a.restoreTyped(row.at(), row.typed());
+			check(a.recent(false).equals(neutral), "benign history lost after reopen, or whisper persisted");
+		}
+	}
+
+	private static void verifyWriteRecovery(Path folder) throws Exception {
+		Files.createDirectories(folder);
+		String name = ChatFiles.key("retry-scope") + ".jsonl";
+		Path target = folder.resolve(name);
+		try (var files = new ChatFiles(folder)) {
+			var page = files.open(name, SavedChat.class, SavedChat::valid, 10);
+			page.ready().get(5, TimeUnit.SECONDS);
+			// A non-empty directory cannot be replaced by a file, even when tests run as root.
+			Files.createDirectory(target);
+			Path guard = Files.writeString(target.resolve("sentinel"), "untouched");
+			page.append(new SavedChat(1, 1, true, List.of(), "retry line"));
+			Thread.sleep(1800); // first flush (1s) fails; no further append is issued
+			check(Files.readString(guard).equals("untouched"), "failed replacement damaged target");
+			Files.delete(guard);
+			Files.delete(target);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(7);
+			while (!Files.isRegularFile(target) && System.nanoTime() < deadline) Thread.sleep(50);
+			check(Files.isRegularFile(target) && Files.readString(target).contains("retry line"), "no automatic retry");
+		}
 	}
 
 	private static void verifyEchoGuard() {
@@ -137,7 +201,7 @@ final class ChatStorageCheck {
 			var b = new ChatRecall(files, second, vanilla);
 			for (String cmd : List.of("/l", "/LOGIN", "/login", "/AuthMe:login", "//reg", "/register", "/changepassword",
 				"§a/l", "\"/l", "/signup", "/sign-in", "/authcode", "/tfa", "/verification", "/email code", "/email add", "/email recovery", "/2FA", "/token", "/set password",
-				"/account", "/discord link", "/captcha", "/msg Person", "/execute run login", "/key --token=")) {
+				"/account", "/discord link", "/captcha", "/execute run login", "/key --token=")) {
 				String text = cmd + " " + dummy;
 				check(a.remember(text) == -1, "private command in recall: " + cmd);
 				check(SavedChat.capture(1, 1, false, Component.literal("[12:00] <A> " + text), true) == null, "private echo saved: " + cmd);

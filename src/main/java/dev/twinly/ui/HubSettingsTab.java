@@ -82,6 +82,16 @@ final class HubSettingsTab {
 			new String[] {L10n.t("twinly.btn.configure")},
 			new Runnable[] {() -> hub.openModal(new KeybindModal(hub))});
 
+		s.section(L10n.t("twinly.experiment.title"));
+		s.note(L10n.t("twinly.experiment.hint"));
+		for (SwapExperiment experiment : SwapExperiment.values()) {
+			if (!hub.hasModal() && hub.hovered(cx, s.y, cw, HubScreen.ROW)) {
+				hub.tooltip(L10n.t(experiment.key + ".tip"));
+			}
+			String label = Gfx.ellipsize(L10n.t(experiment.key), Gfx.R, 8, Math.max(1, cw - 18));
+			s.check(experiment.key, label, true, experiment.enabled(c), v -> experiment.set(c, v));
+		}
+
 		s.section(L10n.t("twinly.banner.title"));
 		s.scale(L10n.t("twinly.hud_edit.scale"), c.bannerScalePercent, bannerScale);
 		s.buttons(L10n.t("twinly.settings.hud_pos"), null,
@@ -140,6 +150,13 @@ final class HubSettingsTab {
 			first = false;
 			HubScreen.caption(g, title.toUpperCase(Locale.ROOT), x, y + 4);
 			y += 10;
+		}
+
+		void note(String text) {
+			for (String line : Gfx.wrapChat(text, Gfx.R, 7, Math.max(1, w))) {
+				Gfx.textMid(g, line, Gfx.R, 7, x, y + 5, Theme.TEXT_DIM);
+				y += 10;
+			}
 		}
 
 		private float label(String title, @Nullable String hint, boolean enabled, float lx) {

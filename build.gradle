@@ -109,11 +109,13 @@ java {
 // programs use ordinary assertions (no JUnit dependency or game directory).
 def twinlyChecks = [
     checkSessionLifecycle: 'dev.twinly.session.SessionLifecycleCheck',
+    checkExperimentalSettings: 'dev.twinly.ui.ExperimentalSettingsCheck',
     checkHudLayout: 'dev.twinly.ui.HudLayoutTest',
     checkSessionInfo: 'dev.twinly.ui.SessionInfoCheck',
     checkPcReport: 'dev.twinly.diagnostics.PcReportCheck',
     checkSwitchDiagnostics: 'dev.twinly.diagnostics.SwitchDiagnosticsCheck',
     checkWaypointNbt: 'dev.twinly.compat.WaypointNbtCheck',
+    checkJourneyMapResumeWindow: 'dev.twinly.compat.JourneyMapResumeWindowCheck',
     checkViaRestore: 'dev.twinly.compat.ProtocolRestorationsCheck',
     checkPalette: 'dev.twinly.ui.PaletteCheck',
     checkPixelText: 'dev.twinly.ui.PixelTextTest',
@@ -133,10 +135,12 @@ twinlyChecks.each { taskName, entry ->
 // Standalone checks above are entry points, not JUnit suites.
 tasks.named('test') {
     exclude 'dev/twinly/session/SessionLifecycleCheck*.class',
+            'dev/twinly/ui/ExperimentalSettingsCheck*.class',
             'dev/twinly/ui/HudLayoutTest*.class', 'dev/twinly/ui/SessionInfoCheck.class',
             'dev/twinly/diagnostics/PcReportCheck*.class',
             'dev/twinly/diagnostics/SwitchDiagnosticsCheck.class',
             'dev/twinly/compat/WaypointNbtCheck*.class',
+            'dev/twinly/compat/JourneyMapResumeWindowCheck*.class',
             'dev/twinly/compat/ProtocolRestorationsCheck*.class',
             'dev/twinly/ui/PaletteCheck*.class',
             'dev/twinly/ui/PixelTextTest*.class',

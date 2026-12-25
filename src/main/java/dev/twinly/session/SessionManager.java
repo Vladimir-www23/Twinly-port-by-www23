@@ -184,9 +184,7 @@ public final class SessionManager {
 	}
 
 	static void drop(Session s) {
-		JourneyCache.forget(s.id);
-		ModCompat.onSessionClosed(s);
-		retire(s);
+		// The row was already disposed when it closed; removing scrollback is not a second disconnect.
 		SESSIONS.remove(s);
 	}
 
@@ -449,7 +447,8 @@ public final class SessionManager {
 
 	static void onConnectFailed(Session s, String msg) {
 		if (s.closed) return;
-		markClosed(s, Component.literal(msg));
+		// DNS/auth may have failed before any socket existed, or the handshake after it was installed.
+		closeBackground(s, Component.literal(msg));
 		SessionAlerts.connectFailed(s, msg);
 	}
 
@@ -609,6 +608,7 @@ public final class SessionManager {
 		}
 		if (mc.gui.screen == null) mc.mouseHandler.grabMouse();
 		Notifications.switched(target);
+		SessionChat.onSwitched();
 		SwitchDiagnostics.endSwitch(trace);
 		return true;
 	}
@@ -720,18 +720,22 @@ public final class SessionManager {
 		// isBackground becomes false as soon as closed is set. Retire first so even an
 		// immediate Fabric disconnect cannot unload the active account's map and voice.
 		SessionDiagnostics.transition(Kind.BACKGROUND_CLOSE, s);
-		retire(s);
-		markClosed(s, reason);
-		Connection c = s.connection;
-		if (c != null) c.disconnect(reason);
-		cleanup(s);
+		synchronized (s) {
+			retire(s);
+			markClosed(s, reason);
+		}
+		try {
+			Connection c = s.connection;
+			if (c != null) c.disconnect(reason);
+		} finally {
+			cleanup(s);
+		}
 	}
 
 	private static void markClosed(Session s, Component reason) {
 		if (s.history != null) s.history.endGuard();
 		JourneyCache.forget(s.id);
-		s.closed = true;
-		s.disconnectReason = reason;
+		s.closeRow(reason);
 	}
 
 	/** Returns true if vanilla disconnect handling should be skipped. */
@@ -765,9 +769,6 @@ public final class SessionManager {
 		if (leaving != null) {
 			// A chat mod may keep the previous vanilla HUD on leave. Never adopt it into the next account.
 			if (mc.gui.hud.chat == leaving.ctx.chat) mc.gui.hud.chat = new ChatComponent(mc);
-			leaving.ctx.clearWorld();
-			leaving.deferred.clear();
-			leaving.pendingScreen = null;
 		}
 		// Save and Quit (even from the guest's screen) owns the entire local world. Never
 		// park its in-memory owner or its loopback connections across different saves.
@@ -779,11 +780,8 @@ public final class SessionManager {
 			}
 		}
 		if (leaving != null && !quittingSelectedWorld && !TwinlyConfig.get().keepSessions) closeAll(L10n.c("twinly.disconnect.generic"));
-		for (Session s : SESSIONS) {
-			if (s.closed) {
-				retire(s);
-			}
-		}
+		// Vanilla still owns its foreground listener and will close it itself. Only drop Twinly's references.
+		if (leaving != null) releaseState(leaving);
 		SESSIONS.removeIf(s -> s.closed);
 		if (leaving != null) restoreLauncher(mc);
 		int live = liveCount();
@@ -816,12 +814,17 @@ public final class SessionManager {
 			} catch (Throwable ignored) {
 			}
 		}
+		releaseState(s);
+		SwitchDiagnostics.mark(Kind.BACKGROUND_CLEANUP, 0, -s.id);
+	}
+
+	private static void releaseState(Session s) {
+		retire(s);
 		try {
 			ModCompat.onSessionClosed(s);
 		} finally {
 			s.releaseClosed();
 		}
-		SwitchDiagnostics.mark(Kind.BACKGROUND_CLEANUP, 0, -s.id);
 	}
 
 	public static void pruneClosed(boolean all) {

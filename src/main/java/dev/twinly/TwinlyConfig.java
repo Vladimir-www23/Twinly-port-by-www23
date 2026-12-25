@@ -37,6 +37,9 @@ public final class TwinlyConfig {
 	private int hudScalePercent = -1;
 	/** Integer scale from Twinly 1.0.1. Migrated once the window dimensions are known. */
 	private @Nullable Integer hudScale;
+	/** Independent opt-in experiments. Missing keys in existing configs retain the previous swap behavior. */
+	public boolean experimentalJourneyMapSwap;
+	public boolean experimentalChatPatchesSwap;
 	public boolean keepSessions = true;
 	public boolean showChatAccounts = true;
 	public boolean rememberChatAccount;

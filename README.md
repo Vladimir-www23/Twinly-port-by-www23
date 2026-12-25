@@ -5,7 +5,7 @@
 <h1 align="center">Twinly</h1>
 
 <p align="center"><b>Два аккаунта на одном сервере в одном клиенте Minecraft</b><br>
-<a href="https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.7/Twinly-1.4.7-26.3-fabric.jar">Скачать Twinly 1.4.7 (предрелиз) для 26.3 (.jar)</a> · <a href="#start">Установка</a> · Minecraft Java 26.1–26.3 / Fabric</p>
+<a href="https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.8/Twinly-1.4.8-26.3-fabric.jar">Скачать Twinly 1.4.8 для 26.3 (.jar)</a> · <a href="#start">Установка</a> · Minecraft Java 26.1–26.3 / Fabric</p>
 
 Подключите основной аккаунт и твинка к одному серверу в одном клиенте Minecraft. Играйте за любого из них, а второй останется онлайн: можно, например, передать ему вещи и тут же переключиться обратно. Запускать вторую копию игры или заново заходить на сервер не нужно.
 
@@ -49,7 +49,7 @@
 
 **Chat History Tracker 1.3.3 (26.3).** Отдельные чаты Twinly работают, но Tracker сохраняет чаты обоих аккаунтов и может сохранять введённые команды в своём общем файле. Не прикладывайте этот файл вместо отчёта Twinly без проверки его содержимого.
 
-**Предрелиз.** Проверяйте его на копии основной сборки. Причина ранее наблюдавшегося редкого вылета звукового движка не подтверждена.
+**Экспериментальные исправления.** В настройках Twinly можно по отдельности включить оптимизации JourneyMap и Chat Patches. Обе выключены по умолчанию. JourneyMap может отложить открытие новой карты до освобождения очереди чанков (до 750 мс, без отмены обязательного ожидания записи); Chat Patches восстанавливает сохранённую переписку меньшими порциями после переключения. Они не гарантируют повышение FPS. Проверьте по одному на копии основной сборки. Причина ранее наблюдавшегося редкого вылета звукового движка не подтверждена.
 
 ## Оформление и настройки
 
@@ -68,7 +68,7 @@
 <a id="start"></a>
 ## Установка
 
-Файлы: [для 26.3](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.7/Twinly-1.4.7-26.3-fabric.jar), [для 26.2](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.7/Twinly-1.4.7-26.2-fabric.jar), [для 26.1](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.7/Twinly-1.4.7-26.1-fabric.jar). Не устанавливайте больше одного JAR Twinly.
+Файлы: [для 26.3](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.8/Twinly-1.4.8-26.3-fabric.jar), [для 26.2](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.8/Twinly-1.4.8-26.2-fabric.jar), [для 26.1](https://github.com/Vladimir-www23/Twinly-port-by-www23/releases/download/v1.4.8/Twinly-1.4.8-26.1-fabric.jar). Не устанавливайте больше одного JAR Twinly.
 
 1. Нужны Minecraft Java **26.3, 26.2 или 26.1** (под свою версию скачайте отдельный JAR), **Java 25**, [Fabric Loader](https://fabricmc.net/use/) **0.19.5+** и [Fabric API](https://modrinth.com/mod/fabric-api) для этой версии.
 2. Положите выбранный JAR в `mods`, уберите старый активный JAR Twinly и перезапустите игру.
@@ -79,7 +79,7 @@ Twinly ставится только на клиент. Учитывайте п�
 <details>
 <summary>Сборка из исходников и ошибки / Build and issues</summary>
 
-Нужен JDK 25: `./gradlew build` (Linux/macOS) или `.\gradlew.bat build` (Windows). Локальная сборка: `build/libs/twinly-1.4.7.jar`. Имя файла в GitHub Releases отличается. О проблемах можно написать в [Issues](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues). Не публикуйте папку `twinly` и данные входа.
+Нужен JDK 25: `./gradlew build` (Linux/macOS) или `.\gradlew.bat build` (Windows). Локальная сборка: `build/libs/twinly-1.4.8.jar`. Имя файла в GitHub Releases отличается. О проблемах можно написать в [Issues](https://github.com/Vladimir-www23/Twinly-port-by-www23/issues). Не публикуйте папку `twinly` и данные входа.
 
 Для 26.2 или 26.1 из общего дерева выполните `python tools/prepare_port.py 26.2` или `python tools/prepare_port.py 26.1`, затем запустите Gradle `build` в созданной папке `build/ports/<версия>`. Скрипт не меняет общий исходник 26.3.
 

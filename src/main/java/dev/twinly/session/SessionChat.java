@@ -32,6 +32,9 @@ public final class SessionChat {
 	private static final ArrayDeque<SessionChat> restoring = new ArrayDeque<>();
 	private List<SavedChat> pending = List.of();
 	private int next;
+	// Client-thread-only generation: a slow snapshot may finish after the user clears local history.
+	private static long restoreGeneration;
+	private static final ChatRestoreBudget restoreBudget = new ChatRestoreBudget();
 	private static @Nullable UUID verifiedSender;
 
 	private final Session session;
@@ -82,10 +85,19 @@ public final class SessionChat {
 	}
 
 	public static void shutdown() {
+		restoreGeneration++;
 		guarded.forEach(ChatEchoGuard::clear);
 		guarded.clear();
 		restoring.clear();
 		if (storage != null) storage.close();
+	}
+
+	/** The detached hub row keeps its own scrollback/recall; a closed HUD never imports more lines. */
+	void detachArchive() {
+		restoring.remove(this);
+		pending = List.of();
+		next = 0;
+		archive = null; // ChatFiles independently owns dirty pages until they are flushed
 	}
 
 	private void openArchive() {
@@ -93,19 +105,43 @@ public final class SessionChat {
 		openedAt = System.currentTimeMillis();
 		archive = storage.open(pageName, SavedChat.class, SavedChat::valid, ChatPatchesCompat.messages());
 		var mc = Minecraft.getInstance();
-		archive.ready().thenRunAsync(this::restore, mc);
+		if (ChatPatchesCompat.present() && TwinlyConfig.get().experimentalChatPatchesSwap) {
+			long generation = restoreGeneration;
+			long cutoff = openedAt;
+			// The journal worker only sees immutable SavedChat data, never GUI components or sessions.
+			archive.mapSnapshotAsync(rows -> ChatRestorePlan.of(rows, cutoff))
+				.thenAcceptAsync(plan -> {
+					if (generation != restoreGeneration || !canRestore()) return;
+					for (SavedChat row : plan.typed()) recall.restoreTyped(row.at(), row.typed());
+					queueRestore(plan.displayed());
+				}, mc);
+		} else {
+			archive.ready().thenRunAsync(this::restore, mc);
+		}
+	}
+
+	private boolean canRestore() {
+		return !session.closed && session.ctx.chat != null && session.history == this && ChatPatchesCompat.saveMessages();
 	}
 
 	private void restore() {
-		if (session.closed || session.ctx.chat == null || session.history != this || !ChatPatchesCompat.saveMessages()) return;
-		pending = archive.rows();
-		next = pending.size();
-		if (next == 0) return;
+		if (!canRestore()) return;
+		var rows = archive.rows();
 		// Typed entries are separate from displayed chat; preserve chronological order for Up/Down.
-		for (SavedChat row : pending) {
-			if (row.at() < openedAt && row.typed() != null) recall.restoreTyped(row.at(), row.typed());
+		for (SavedChat row : rows) {
+			if (row.typed() != null) recall.restoreTyped(row.at(), row.typed());
 		}
-		restoring.addLast(this);
+		queueRestore(rows);
+	}
+
+	private void queueRestore(List<SavedChat> rows) {
+		pending = rows;
+		next = rows.size();
+		if (next > 0) restoring.addLast(this);
+	}
+
+	static void onSwitched() {
+		if (ChatPatchesCompat.present() && TwinlyConfig.get().experimentalChatPatchesSwap) restoreBudget.onSwitch();
 	}
 
 	/** One bounded slice across all connections, newest messages first. No packet replay, logging or notifications. */
@@ -114,33 +150,35 @@ public final class SessionChat {
 			long now = System.nanoTime();
 			guarded.removeIf(guard -> guard.expire(now));
 		}
+		boolean gentle = restoreBudget.tick();
 		if (restoring.isEmpty()) return;
 		// Chat Patches filters its display by temporarily replacing the line list. Do not append below a live filter.
 		if (ChatPatchesCompat.present() && Minecraft.getInstance().gui.screen() instanceof ChatScreen) return;
 		var history = restoring.removeFirst();
-		if (history.restoreSlice()) restoring.addLast(history);
+		if (history.restoreSlice(gentle && TwinlyConfig.get().experimentalChatPatchesSwap)) restoring.addLast(history);
 		else history.pending = List.of();
 	}
 
-	private boolean restoreSlice() {
+	private boolean restoreSlice(boolean gentle) {
 		var chat = session.ctx.chat;
 		if (session.closed || chat == null || session.history != this || !ChatPatchesCompat.saveMessages()) return false;
 		int limit = ChatPatchesCompat.messages();
 		int hudLimit = ChatPatchesCompat.present() ? limit : 100;
 		long start = System.nanoTime();
-		for (int count = 0; next > 0 && count < 64; count++) {
+		for (int count = 0; next > 0 && count < ChatRestoreBudget.rowLimit(gentle); count++) {
 			SavedChat row = pending.get(--next);
 			if (row.at() >= openedAt || row.typed() != null) continue;
 			Component text = row.component();
 			var message = new GuiMessage(-10000, text, null, GuiMessageSource.SYSTEM_CLIENT, GuiMessageTag.system());
 			((ChatAccess) chat).twinly$restore(message, hudLimit);
 			if (!session.prependChat(new Session.ChatLine(row.at(), text, new WeakReference<>(null)), limit)) return false;
-			if (System.nanoTime() - start > 850_000L) break;
+			if (System.nanoTime() - start > ChatRestoreBudget.nanosLimit(gentle)) break;
 		}
 		return next > 0;
 	}
 
 	public static void clearLocal() {
+		restoreGeneration++;
 		if (storage == null) storage = new ChatFiles(TwinlyClient.dataDir().resolve("chat"));
 		restoring.clear();
 		storage.clear(true);
@@ -189,9 +227,10 @@ public final class SessionChat {
 	}
 
 	void remember(String value) {
-		long at = recall.remember(value);
+		var scope = ChatPrivacy.recallScope(value);
+		long at = recall.remember(value, scope);
 		if (at <= 0) return;
-		if (!value.startsWith("/") && ChatPatchesCompat.saveMessages()) {
+		if (scope == ChatPrivacy.Scope.ENDPOINT && ChatPatchesCompat.saveMessages()) {
 			openArchive();
 			if (archive != null) archive.append(new SavedChat(at, session.id, true, List.of(), value));
 		}

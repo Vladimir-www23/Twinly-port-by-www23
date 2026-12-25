@@ -8,6 +8,8 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -17,10 +19,12 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -36,7 +40,7 @@ final class ChatFiles implements AutoCloseable {
 	private final Map<String, WeakReference<Page<?>>> pages = new HashMap<>();
 	private final Map<String, Page<?>> dirty = new HashMap<>();
 	private boolean closed;
-	private boolean warned;
+	private final Map<String, Long> lastWarning = new LinkedHashMap<>();
 
 	ChatFiles(Path folder) {
 		this.folder = folder;
@@ -90,7 +94,10 @@ final class ChatFiles implements AutoCloseable {
 		private final Rows rows = new Rows();
 		private final CompletableFuture<Void> ready = new CompletableFuture<>();
 		private boolean cleared;
-		private boolean readOnly;
+		private volatile boolean readOnly;
+		// revision/failedWrites are accessed under the store lock, never the client tick loop's I/O.
+		private long revision;
+		private int failedWrites;
 
 		private Page(String name, Class<T> kind, Predicate<T> valid, int limit) {
 			this.name = name;
@@ -99,8 +106,14 @@ final class ChatFiles implements AutoCloseable {
 				Rows old = new Rows();
 				try {
 					Path path = folder.resolve(name);
-					if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
-						if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > MAX_FILE) throw new IOException();
+					BasicFileAttributes attrs;
+					try {
+						attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+					} catch (NoSuchFileException absent) {
+						attrs = null;
+					}
+					if (attrs != null) {
+						if (!attrs.isRegularFile() || attrs.size() > MAX_FILE) throw new IOException();
 						try (var reader = Files.newBufferedReader(path)) {
 							for (String line; (line = reader.readLine()) != null;) {
 								T row = JSON.fromJson(line, kind);
@@ -112,7 +125,7 @@ final class ChatFiles implements AutoCloseable {
 				} catch (RuntimeException | IOException badFile) {
 					// Do not replace an unreadable archive with a single live line.
 					readOnly = true;
-					warn();
+					warn(name, "read (read-only)", badFile);
 					old.clear();
 				}
 				synchronized (this) {
@@ -126,6 +139,24 @@ final class ChatFiles implements AutoCloseable {
 
 		CompletableFuture<Void> ready() { return ready; }
 		synchronized List<T> rows() { return rows.snapshot(); }
+
+		/** Stage an experimental restore without sorting or splitting the full archive on the client thread. */
+		<R> CompletableFuture<R> mapSnapshotAsync(Function<List<T>, R> transform) {
+			return ready.thenApplyAsync(ignored -> {
+				// Keep the journal lock only for the copies. A writer must not wait for a large restore sort.
+				ArrayList<T> copy;
+				boolean merge;
+				synchronized (this) {
+					copy = new ArrayList<>(rows.primary.size() + rows.typed.size());
+					copy.addAll(rows.primary);
+					copy.addAll(rows.typed);
+					merge = !rows.primary.isEmpty() && !rows.typed.isEmpty();
+				}
+				// Same ordering as Rows.snapshot(); only SavedChat pages have typed entries.
+				if (merge) copy.sort(Comparator.comparingLong(item -> ((SavedChat) item).at()));
+				return transform.apply(copy);
+			}, io);
+		}
 
 		void append(T item) {
 			synchronized (this) {
@@ -148,8 +179,9 @@ final class ChatFiles implements AutoCloseable {
 			readOnly = false;
 		}
 
-		private void write() {
-			if (readOnly) return;
+		private boolean write() {
+			if (readOnly) return true; // Never replace unreadable historical content.
+			String operation = "write";
 			Path temp = null;
 			try {
 				Files.createDirectories(folder);
@@ -157,7 +189,7 @@ final class ChatFiles implements AutoCloseable {
 				var snapshot = rows();
 				if (snapshot.isEmpty()) {
 					Files.deleteIfExists(target);
-					return;
+					return true;
 				}
 				// Cap bytes as well as entries; keep the newest complete lines.
 				var encoded = new ArrayDeque<byte[]>();
@@ -172,22 +204,33 @@ final class ChatFiles implements AutoCloseable {
 				try (var out = new java.io.BufferedOutputStream(Files.newOutputStream(temp))) {
 					for (byte[] row : encoded) out.write(row);
 				}
+				operation = "replace";
 				try {
 					Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
 				} catch (AtomicMoveNotSupportedException e) {
 					Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
 				}
+				return true;
 			} catch (IOException | RuntimeException failed) {
-				warn();
+				warn(name, operation, failed);
+				return false;
 			} finally {
 				if (temp != null) try { Files.deleteIfExists(temp); } catch (IOException ignored) {}
 			}
 		}
 	}
 
-	private void warn() {
-		if (!warned) org.slf4j.LoggerFactory.getLogger("Twinly").warn("Unable to read or save a local Twinly chat archive");
-		warned = true;
+	/** Only a scope/hash prefix, operation and exception class; exception messages can contain chat/paths. */
+	private synchronized void warn(String name, String operation, Exception failed) {
+		String scope = name.startsWith("commands") ? "commands" : name.substring(0, Math.min(12, name.length()));
+		String key = scope + ":" + operation;
+		long now = System.nanoTime();
+		Long previous = lastWarning.get(key);
+		if (previous != null && now - previous < TimeUnit.MINUTES.toNanos(1)) return;
+		if (lastWarning.size() >= 128) lastWarning.remove(lastWarning.keySet().iterator().next());
+		lastWarning.put(key, now);
+		org.slf4j.LoggerFactory.getLogger("Twinly").warn("Local chat archive {}: {} failed ({})",
+			scope, operation, failed.getClass().getSimpleName());
 	}
 
 	@SuppressWarnings("unchecked")
@@ -203,15 +246,25 @@ final class ChatFiles implements AutoCloseable {
 	}
 
 	private synchronized void changed(Page<?> page) {
-		if (closed || dirty.put(page.name, page) != null) return;
+		if (closed) return;
+		page.revision++;
+		if (dirty.put(page.name, page) != null) return;
 		io.schedule(() -> flush(page), 1, TimeUnit.SECONDS);
 	}
 
 	private void flush(Page<?> page) {
+		long revision;
 		synchronized (this) {
-			if (!dirty.remove(page.name, page)) return;
+			if (dirty.get(page.name) != page) return;
+			revision = page.revision;
 		}
-		page.write();
+		boolean saved = page.write();
+		synchronized (this) {
+			if (dirty.get(page.name) != page) return;
+			page.failedWrites = saved ? 0 : Math.min(6, page.failedWrites + 1);
+			if (saved && page.revision == revision) dirty.remove(page.name);
+			else if (!closed) io.schedule(() -> flush(page), 1L << page.failedWrites, TimeUnit.SECONDS);
+		}
 	}
 
 	synchronized void clear(boolean commands) {
@@ -230,7 +283,7 @@ final class ChatFiles implements AutoCloseable {
 					if (commands ? name.equals("commands.jsonl") : name.matches("[a-f0-9]{64}[.]jsonl")) Files.deleteIfExists(f);
 				}
 			} catch (IOException | RuntimeException failed) {
-				warn();
+				warn(commands ? "commands" : "endpoints", "clear", failed);
 			}
 		});
 	}

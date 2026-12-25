@@ -126,6 +126,23 @@ public final class Session {
 		return connection == candidate || (retiredConnection != null && retiredConnection.get() == candidate);
 	}
 
+	/** Connector thread hands a live transport to the client exactly once. Never resurrect a cancelled row. */
+	synchronized boolean attachTransport(Connection candidate, User identity, ProfileKeyPairManager identityKeys) {
+		if (closed || connection != null) return false;
+		user = identity;
+		keys = identityKeys;
+		ctx.user = identity;
+		ctx.keys = identityKeys;
+		connection = candidate; // volatile: publish the identity before another thread routes a packet
+		return true;
+	}
+
+	/** Paired with attachTransport; either the close path or the connector will dispose of its socket. */
+	synchronized void closeRow(Component reason) {
+		disconnectReason = reason;
+		closed = true;
+	}
+
 	/** A disconnect may run inside a packet or tick. Never capture the just-released world again. */
 	void captureBackground(Minecraft mc) {
 		if (closed) return;
@@ -156,8 +173,9 @@ public final class Session {
 			connection = null;
 		}
 		load.releaseConnection();
+		if (history != null) history.detachArchive();
 		ctx.release();
-		deferred.clear();
+		deferred.release();
 		pendingScreen = null;
 		packs.clear();
 		packStage.clear();

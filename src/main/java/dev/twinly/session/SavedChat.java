@@ -47,7 +47,7 @@ record SavedChat(long at, int session, boolean outgoing, List<Piece> text, @Null
 
 	boolean valid() {
 		if (at <= 0 || session <= 0 || text == null || text.size() > MAX_PARTS) return false;
-		if (typed != null) return text.isEmpty() && !typed.startsWith("/") && ChatPrivacy.recallable(typed);
+		if (typed != null) return text.isEmpty() && ChatPrivacy.recallScope(typed) == ChatPrivacy.Scope.ENDPOINT;
 		var raw = new StringBuilder();
 		for (Piece p : text) {
 			if (p == null || p.slot() < -1 || p.slot() > 2 || p.value() == null || raw.length() + p.value().length() > MAX_CHARS) return false;

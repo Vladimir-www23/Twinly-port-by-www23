@@ -114,6 +114,13 @@
 	"twinly.settings.hud_hints": "Подсказка клавиш",
 	"twinly.settings.hud_pos": "Положение",
 	"twinly.settings.hud_top_left": "слева сверху",
+	"twinly.experiment.title": "Эксперименты при смене аккаунта",
+	"twinly.experiment.hint": "Для сравнения включай по одной галочке. Обе выключены: обычное переключение.",
+	"twinly.experiment.journeymap": "JourneyMap: отложить открытие карты",
+	"twinly.experiment.journeymap.tip": "При смене мира сначала подгружаются ближайшие чанки, затем открывается карта JourneyMap. Точки и сохранение карты не меняются.",
+	"twinly.experiment.chatpatches": "Chat Patches: восстановление чата",
+	"twinly.experiment.chatpatches.tip": "После смены аккаунта старые строки появляются небольшими порциями. Новые сообщения, поиск и сохранение не меняются. Для Chat Patches 8.0.0.",
+
 	"twinly.settings.switching": "Переключение",
 	"twinly.settings.off": "Выкл",
 	"twinly.settings.modifier": "Клавиша + цифра",

@@ -148,6 +148,7 @@ public final class SessionConnector {
 
 	private static void run(Session session, Account account, ServerData server) {
 		Minecraft mc = Minecraft.getInstance();
+		Connection unclaimed = null;
 		try {
 			if (session.closed) return;
 
@@ -158,10 +159,7 @@ public final class SessionConnector {
 			} catch (CompletionException e) {
 				throw e.getCause() instanceof Exception ex ? ex : e;
 			}
-			session.user = creds.user();
-			session.keys = creds.keys();
-			session.ctx.user = creds.user();
-			session.ctx.keys = creds.keys();
+			if (session.closed) return;
 
 			session.statusMessage = L10n.c("twinly.connect.resolving");
 			LanWorld world = session.lanWorld;
@@ -188,19 +186,19 @@ public final class SessionConnector {
 				return;
 			}
 			Connection connection = new Connection(PacketFlow.CLIENTBOUND);
+			unclaimed = connection;
 			var socket = Connection.connect(inet, EventLoopGroupHolder.remote(mc.options.useNativeTransport()), connection).syncUninterruptibly();
 			dev.twinly.compat.ViaAccountHooks.background(socket.channel());
 			if (session.closed || (world != null && !mc.submit(() -> world.equals(LanWorld.current())).join())) {
-				connection.disconnect(L10n.c("twinly.disconnect.cancelled"));
 				if (!session.closed) mc.execute(() -> SessionManager.onConnectFailed(session, L10n.t("twinly.lan.expired")));
 				return;
 			}
 			if (FlashbackCompat.recording()) {
-				connection.disconnect(L10n.c("twinly.disconnect.cancelled"));
 				mc.execute(() -> SessionManager.onConnectFailed(session, L10n.t("twinly.notify.flashback_sub")));
 				return;
 			}
-			session.connection = connection;
+			if (!session.attachTransport(connection, creds.user(), creds.keys())) return;
+			unclaimed = null; // every error from this point is handled by the client-side close path
 			connection.initiateServerboundPlayConnection(
 				world == null ? inet.getHostName() : "127.0.0.1",
 				inet.getPort(),
@@ -220,6 +218,9 @@ public final class SessionConnector {
 			TwinlyClient.LOGGER.warn("Background connection for {} failed", account.name, e);
 			String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
 			mc.execute(() -> SessionManager.onConnectFailed(session, msg));
+		} finally {
+			// Connector owns the socket until publication, even if optional setup or handshake preparation throws.
+			if (unclaimed != null) unclaimed.disconnect(L10n.c("twinly.disconnect.cancelled"));
 		}
 	}
 }

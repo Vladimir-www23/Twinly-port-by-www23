@@ -1,6 +1,12 @@
 package dev.twinly.session;
 
 import dev.twinly.account.Account;
+import dev.twinly.TwinlyConfig;
+import dev.twinly.compat.CompatModule;
+import dev.twinly.compat.ModCompat;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
@@ -18,7 +24,7 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Offline only: unbound Connection objects, no sockets, Minecraft client or forced GC. */
+/** Offline only: unbound and in-process Netty connections; no sockets, Minecraft client or forced GC. */
 public final class SessionLifecycleCheck {
 	private static void check(boolean ok, String message) {
 		if (!ok) throw new AssertionError(message);
@@ -57,8 +63,60 @@ public final class SessionLifecycleCheck {
 			&& context.user == null && context.keys == null && context.serverRenderDistance == 0, "retained context");
 	}
 
+	/** Both orderings of connector publication vs close, followed by repeated published/failed transports.
+	 * Uses the actual failure handler with in-memory Netty transports: no sockets, credentials or server. */
+	private static void checkBackgroundCycles() throws Exception {
+		Session anchor = row(123);
+		Connection original = anchor.connection;
+		EmbeddedChannel healthy = new EmbeddedChannel(original);
+		SessionManager.sessions().add(anchor);
+		boolean oldAlerts = TwinlyConfig.get().notifications;
+		TwinlyConfig.get().notifications = false;
+		AtomicInteger callbacks = new AtomicInteger();
+		ModCompat.register(new CompatModule() {
+			public Set<String> namespaces() { return Set.of(); }
+			public void onSessionClosed(Session session) { callbacks.incrementAndGet(); }
+		});
+		try {
+			for (int i = 0; i < 64; ++i) {
+				Session attempt = row(124 + i);
+				SessionManager.sessions().add(attempt);
+				Connection transport = attempt.connection;
+				attempt.connection = null;
+				seedQueue(attempt);
+				boolean attached = (i & 1) == 0;
+				EmbeddedChannel channel = attached ? new EmbeddedChannel(transport) : null;
+				if (attached) {
+					check(attempt.attachTransport(transport, attempt.user, attempt.keys), "first claim refused");
+					check(!attempt.attachTransport(original, anchor.user, anchor.keys), "second claim replaced owner");
+				}
+				SessionManager.onConnectFailed(attempt, "test failure");
+				if (channel != null) {
+					check(!channel.isOpen(), "failed but socket still open");
+					channel.finishAndReleaseAll();
+				}
+				check(attempt.closed && attempt.connection == null && attempt.deferredChunks() == 0, "failed setup retained resources");
+				empty(attempt.ctx);
+				check(!attempt.attachTransport(transport, anchor.user, anchor.keys), "late connector resurrected row");
+				check(attempt.ownsConnection(transport) == attached, "retired wrong transport");
+				check(attempt.disconnectReason.getString().equals("test failure"), "failure reason lost");
+				check(healthy.isOpen() && SessionManager.liveCount() == 1 && anchor.connection == original && !SessionManager.isRetired(original),
+					"closed the other account");
+				SessionManager.onConnectFailed(attempt, "late");
+				SessionManager.remove(attempt);
+				check(callbacks.get() == i + 1, "compatibility cleanup not exactly once");
+			}
+		} finally {
+			TwinlyConfig.get().notifications = oldAlerts;
+			SessionManager.sessions().remove(anchor);
+			healthy.finishAndReleaseAll();
+		}
+	}
+
 	public static void main(String[] args) throws Exception {
+		checkBackgroundCycles();
 		ChatStorageCheck.run();
+		ChatRestoreCheck.run();
 		ChatHistoryCheck.checkMentions(row(3), row(3));
 		Session old = row(1), live = row(2);
 		Connection oldLink = old.connection, liveLink = live.connection;

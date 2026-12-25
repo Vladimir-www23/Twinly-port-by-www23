@@ -23,6 +23,17 @@ final class ChatPrivacy {
 		"(?iu)(?:^|[\\s/:=-])(?:[\\w.-]+:)?(?:[a-z_-]*(?:passw(?:or)?d|password|token|secret|api[-_]?key|auth|login|register|verify|verification|email|otp|captcha)|bearer|пароль|код)(?=$|[\\s=:/])"
 		+ "|(?<!\\S)[^\\s@]+@[^\\s@]+\\.[^\\s@]+|(?:https?://|www\\.)\\S*[?&#]"
 		+ "|[A-Za-z0-9_+-]{32,}|[.][A-Za-z0-9_-]{16,}[.][A-Za-z0-9_-]{10,}");
+	// Stricter boundaries for typed input. Words about a password/code are not themselves credentials.
+	// Keep the more conservative original policy above for server suggestions, visible logs and echoes.
+	private static final Pattern EXPLICIT_CREDENTIAL = Pattern.compile(
+		"(?iu)(?<![\\p{L}\\p{N}_])(?:пароль|код|password|passcode|code|otp|pin|token|secret|api[-_]?key)"
+		+ "\\s*[:=]\\s*\\S+|(?<!\\S)(?:bearer|код подтверждения)\\s+\\S+|^/set\\s+password\\s+\\S+");
+	private static final Pattern POSSIBLE_PIN = Pattern.compile("[0-9]{4,8}");
+	// Clear, innocent mentions can also survive a reconnect. Anything else tripping the broad
+	// heuristic is kept in the live account's RAM rather than being written to an archive.
+	private static final Pattern TOPIC_ONLY = Pattern.compile(
+		"(?iu)(?<![\\p{L}\\p{N}_])(?:пароль|код|password|code)(?=[\\s?!.]*$|\\s+(?:у|от|для|к|на|of|for|to)\\s+[\\p{L} -]{1,48}\\?\\s*$)");
+
 	private static final Pattern COMMAND = Pattern.compile("(?<![\\p{L}\\p{N}:/])/+([^\\s/]+)");
 	private static final Pattern RUN = Pattern.compile("(?i)(?<!\\S)run\\s+([^\\s/]+)");
 
@@ -46,9 +57,13 @@ final class ChatPrivacy {
 	}
 
 	private static boolean sensitive(String text, boolean privateChat) {
+		return sensitive(text, privateChat, SECRET);
+	}
+
+	private static boolean sensitive(String text, boolean privateChat, Pattern markers) {
 		if (text == null || text.isBlank() || text.length() > 8192 || text.indexOf('\0') >= 0) return true;
 		if (text.indexOf('§') >= 0) text = ChatFormatting.stripFormatting(text);
-		if (text == null || SECRET.matcher(text).find()) return true;
+		if (text == null || markers.matcher(text).find()) return true;
 		int nested = -1;
 		var matcher = COMMAND.matcher(text);
 		while (matcher.find()) {
@@ -77,8 +92,23 @@ final class ChatPrivacy {
 		return token.substring(token.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT);
 	}
 
-	static boolean recallable(String text) {
-		return text != null && text.length() <= 256 && !text.contains("\n") && !text.contains("\r")
-			&& !sensitive(text) && !text.equals("/");
+	/** Input histories are local, unlike Tab. Only ordinary commands may cross an account boundary. */
+	enum Scope { NONE, LIVE, ENDPOINT, SHARED_COMMAND }
+
+	static Scope recallScope(String text) {
+		if (text == null || text.length() > 256 || text.isBlank() || text.equals("/")
+			|| text.chars().anyMatch(Character::isISOControl) || sensitive(text, false, EXPLICIT_CREDENTIAL)) return Scope.NONE;
+		// Pure numbers may be coordinates; long, token-like strings may be ordinary text.
+		// Keep ambiguous input reachable locally, without persisting or sharing it.
+		if (POSSIBLE_PIN.matcher(text).matches()) return Scope.LIVE;
+		boolean command = text.startsWith("/");
+		// Never migrate a private body into commands.jsonl, even in shared-command mode. /me
+		// is a public action but we still retain it only in the sender's endpoint archive.
+		String rest = text;
+		boolean action = command && root(text.substring(1).split(" ", 2)[0]).equals("me");
+		if (action) rest = text.substring(text.indexOf(' ') < 0 ? text.length() : text.indexOf(' '));
+		if (!rest.isBlank() && sensitive(TOPIC_ONLY.matcher(rest).replaceAll("topic"), true)) return Scope.LIVE;
+		if (!command || action || sensitive(text)) return Scope.ENDPOINT;
+		return Scope.SHARED_COMMAND;
 	}
 }

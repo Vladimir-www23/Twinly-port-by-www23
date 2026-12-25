@@ -1,6 +1,7 @@
 package dev.twinly.compat;
 
 import dev.twinly.TwinlyClient;
+import dev.twinly.TwinlyConfig;
 import dev.twinly.session.LanWorld;
 import dev.twinly.session.Session;
 import dev.twinly.session.SessionManager;
@@ -127,6 +128,7 @@ public final class JourneyMapCompat implements CompatModule {
 	private static boolean switching;
 	private static @Nullable Writer flushing;
 	private static @Nullable Drain drain;
+	private static final JourneyMapResumeWindow resumeWindow = new JourneyMapResumeWindow();
 
 	private JourneyMapCompat() {}
 
@@ -223,10 +225,21 @@ public final class JourneyMapCompat implements CompatModule {
 	}
 
 	public static boolean postponeStart() {
-		if (!Minecraft.getInstance().isSameThread() || drain == null) return false;
-		if (drain.pending(System.nanoTime())) return true;
-		drain = null;
-		return false;
+		Minecraft mc = Minecraft.getInstance();
+		if (!mc.isSameThread()) return false;
+		// The optional timing window NEVER overrides the mandatory writer barrier.
+		if (drain != null) {
+			if (drain.pending(System.nanoTime())) return true;
+			drain = null;
+		}
+		if (!resumeWindow.armed()) return false;
+		if (!TwinlyConfig.get().experimentalJourneyMapSwap) {
+			resumeWindow.clear();
+			return false;
+		}
+		Session owner = SessionManager.active();
+		return owner != null && !SessionManager.inBackground()
+			&& resumeWindow.hold(owner.id, mc.level, owner.deferredChunks(), System.nanoTime());
 	}
 
 	public static void stopped() {
@@ -266,6 +279,7 @@ public final class JourneyMapCompat implements CompatModule {
 
 	@Override
 	public void beforeSwitch(@Nullable Session prev, Session target) {
+		resumeWindow.clear();
 		Client api = client;
 		if (api == null || prev == null || api.isMappingSuspended()) return;
 		String id = api.getCurrentWorldId();
@@ -277,6 +291,11 @@ public final class JourneyMapCompat implements CompatModule {
 			return;
 		}
 		stopForSwitch(api);
+		// Do not replay chunks or start/stop JourneyMap here. Only allow native retry
+		// to fall after deferred terrain on the screen-bound session has begun to settle.
+		if (TwinlyConfig.get().experimentalJourneyMapSwap && target.deferredChunks() > 0 && target.level() != null) {
+			resumeWindow.arm(target.id, target.level(), System.nanoTime());
+		}
 		if (id != null && LanWorld.isHost(target)) api.setCurrentWorldId(null);
 	}
 
@@ -290,6 +309,7 @@ public final class JourneyMapCompat implements CompatModule {
 
 	@Override
 	public void onPark(Session session) {
+		resumeWindow.clear();
 		Client api = client;
 		if (api == null || api.isMappingSuspended()) return;
 		remember(session, api.getCurrentWorldId());
@@ -299,6 +319,12 @@ public final class JourneyMapCompat implements CompatModule {
 
 	@Override
 	public void onSessionClosed(Session session) {
+		resumeWindow.closed(session.id);
 		ids.remove(session.listener());
+	}
+
+	@Override
+	public void onForegroundDisconnect() {
+		resumeWindow.clear();
 	}
 }
