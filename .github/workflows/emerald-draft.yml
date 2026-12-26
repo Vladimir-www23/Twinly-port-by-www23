@@ -1,0 +1,35 @@
+name: Verify and attach Twinly 1.4.9 draft artifacts
+on:
+  push:
+    branches: [build/emerald-1.4.9-draft]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3bf10ee909b4ae0a4d77b28802ff0f3daadd9084
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: |
+          ./gradlew --no-configuration-cache build
+          ./gradlew --no-configuration-cache -PtwinlyLegal jar
+          cp build/libs/twinly-1.4.9.jar Twinly-1.4.9-Full-26.3-fabric.jar
+          cp build/libs/twinly-1.4.9+legal.jar Twinly-1.4.9-Legal-26.3-fabric.jar
+          sha256sum -c <<'SUMS'
+          4256e5e02a56de939c772c896abc46f938882b722662be6b97b50a66f3481264  Twinly-1.4.9-Full-26.3-fabric.jar
+          ce78c243dacb79ba7dae31956229e15cd76c30ab20442cad0c3c9e7bc810abc2  Twinly-1.4.9-Legal-26.3-fabric.jar
+          SUMS
+      - name: Attach only to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api repos/$GH_REPO/releases/498106058 | jq -e '.draft and .tag_name=="v1.4.9" and .target_commitish=="3bf10ee909b4ae0a4d77b28802ff0f3daadd9084"'
+          gh release upload v1.4.9 Twinly-1.4.9-*.jar
