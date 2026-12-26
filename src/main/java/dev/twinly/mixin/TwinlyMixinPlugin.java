@@ -25,6 +25,14 @@ public final class TwinlyMixinPlugin implements IMixinConfigPlugin {
 		if (!mixinClassName.startsWith(COMPAT_PREFIX)) return true;
 		String name = mixinClassName.substring(COMPAT_PREFIX.length());
 		FabricLoader loader = FabricLoader.getInstance();
+		if (name.startsWith("Artmatica")) return loader.getModContainer("artmatica")
+			.map(c -> switch (c.getMetadata().getVersion().getFriendlyString()) {
+				case "1.4.24-emerald.legal+mc26.3" -> true;
+				case "1.4.24-emerald.full+mc26.3" -> loader.getModContainer("twinly")
+					.map(t -> !t.getMetadata().getVersion().getFriendlyString().endsWith("+legal")).orElse(false);
+				default -> false;
+			}).orElse(false) && loader.getModContainer("minecraft")
+				.map(c -> c.getMetadata().getVersion().getFriendlyString().equals("26.3")).orElse(false);
 		if (name.equals("RendererSwapPreparationMixin")) return dev.twinly.compat.RendererSwapCompat.sodiumSupported()
 			|| dev.twinly.compat.RendererSwapCompat.entityCullingSupported();
 		if (name.equals("EntityCullingProviderMixin")) return dev.twinly.compat.RendererSwapCompat.entityCullingSupported();

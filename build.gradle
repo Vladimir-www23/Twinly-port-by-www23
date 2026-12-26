@@ -80,6 +80,11 @@ dependencies {
 	}
 }
 
+// The Legal profile only installs the adapter with Emerald Legal.
+if (providers.gradleProperty('twinlyLegal').isPresent()) {
+    version = "${version}+legal"
+}
+
 processResources {
 	def version = project.version
 	inputs.property "version", version
@@ -116,6 +121,7 @@ def twinlyChecks = [
     checkPcReport: 'dev.twinly.diagnostics.PcReportCheck',
     checkSwitchDiagnostics: 'dev.twinly.diagnostics.SwitchDiagnosticsCheck',
     checkWaypointNbt: 'dev.twinly.compat.WaypointNbtCheck',
+    checkJourneyMapBinding: 'dev.twinly.compat.JourneyMapBindingCheck',
     checkJourneyMapResumeWindow: 'dev.twinly.compat.JourneyMapResumeWindowCheck',
     checkXaeroSpawnSnapshot: 'dev.twinly.compat.XaeroSpawnSnapshotCheck',
     checkJadeCompat: 'dev.twinly.compat.JadeCompatCheck',
@@ -138,11 +144,15 @@ twinlyChecks.each { taskName, entry ->
 // Standalone checks above are entry points, not JUnit suites.
 tasks.named('test') {
     exclude 'dev/twinly/compat/MalilibVisualUpdatesCheck*.class',
+            'dev/twinly/compat/JourneyMapBindingCheck*.class',
+            'dev/twinly/session/Chat*Check*.class',
+            'dev/twinly/session/HandoverGateCheck*.class',
+            'dev/twinly/session/SessionPingCheck*.class',
             'dev/twinly/session/SessionLifecycleCheck*.class',
             'dev/twinly/ui/ExperimentalSettingsCheck*.class',
             'dev/twinly/ui/HudLayoutTest*.class', 'dev/twinly/ui/SessionInfoCheck.class',
             'dev/twinly/diagnostics/PcReportCheck*.class',
-            'dev/twinly/diagnostics/SwitchDiagnosticsCheck.class',
+            'dev/twinly/diagnostics/SwitchDiagnosticsCheck*.class',
             'dev/twinly/compat/WaypointNbtCheck*.class',
             'dev/twinly/compat/JourneyMapResumeWindowCheck*.class',
             'dev/twinly/compat/XaeroSpawnSnapshotCheck*.class',
